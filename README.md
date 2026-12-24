@@ -5,7 +5,7 @@
 ## 当前进度
 
 - [x] **第 1 步：基础骨架与云端适配层**（已完成并全部验收通过：health 五项 true、pytest 13 passed 含云端真调与 MySQL token 计费落库）
-- [ ] 第 2 步：调度内核与核心算法（进行中）
+- [x] **第 2 步：调度内核与核心算法**（已完成并全部验收通过：自实现 Kahn/depth/环检测 SCC 反馈/BFS 闭包、多维加权分配器 Cap/Rep/LoadFree/Sem + theta_cap 能力缺口、B1/B2/B3/Ours 策略、Redis Lua 槽位锁与看门狗、结果缓存、EWMA 信誉、Planner JSON 与环自修复；全量 pytest 39 passed 含 10 表述真调 10/10 通过）
 - [ ] 第 3 步：Agent 通信、三级降级与 HITL 闭环
 - [ ] 第 4 步：Vue 3 三合一可视化大屏
 - [ ] 第 5 步：基准测试与论文实验出图

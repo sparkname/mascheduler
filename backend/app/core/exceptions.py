@@ -23,3 +23,23 @@ class ManualAgentUnavailable(NoAvailableAgent):
 
 class CapabilityGapError(MASException):
     """Raised when best candidate capability ratio is below theta_cap."""
+
+
+class CycleDetectedError(MASException):
+    """Raised when Kahn's algorithm finds leftover nodes in a cycle."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        remaining_nodes: list[str] | None = None,
+        cycle_edges: list[tuple[str, str]] | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.remaining_nodes = remaining_nodes or []
+        self.cycle_edges = cycle_edges or []
+
+
+class PlannerDecompositionError(MASException):
+    """Raised when Planner fails to produce a valid acyclic DagSpec after max_repairs."""
+

@@ -144,6 +144,6 @@ async def upsert_reputation(
     row.ewma_score = ewma_score
     row.success_cnt = success_cnt
     row.fail_cnt = fail_cnt
-    row.updated_at = datetime.utcnow()
+    row.updated_at = datetime.now().astimezone().replace(tzinfo=None)
     await db.commit()
     return row
