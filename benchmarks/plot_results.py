@@ -603,7 +603,7 @@ def generate_all(results_dir: Path | None = None, pattern: str = "*.csv", *, ver
     out_dir = results_dir or (BENCH_DIR / "results")
     out_dir.mkdir(parents=True, exist_ok=True)
     data = load_results(out_dir, pattern)
-    manifest: dict[str, Any] = {"source_files": data["files"], "figures": {}, "tables": generate_tables(data, out_dir)}
+    manifest: dict[str, Any] = {"pattern": pattern, "source_files": data["files"], "figures": {}, "tables": generate_tables(data, out_dir)}
 
     generators: list[tuple[str, Callable, bool]] = [
         ("fig1", fig1_success, bool(main_rows(data))),
@@ -628,7 +628,7 @@ def generate_all(results_dir: Path | None = None, pattern: str = "*.csv", *, ver
     manifest_path = out_dir / "paper_figures_manifest.json"
     manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
     if verify:
-        report = verify_manifest(out_dir, manifest_path)
+        report = verify_manifest(out_dir, manifest_path, pattern=pattern)
         (out_dir / "verify_report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
         print(f"[plot_results] VERIFY {'OK' if report['ok'] else 'FAILED'} ({report['checked']}/{report['total']})", flush=True)
         if not report["ok"]:
@@ -641,10 +641,11 @@ def generate_all(results_dir: Path | None = None, pattern: str = "*.csv", *, ver
 # =============================================================================
 
 
-def verify_manifest(results_dir: Path, manifest_path: Path | None = None) -> dict[str, Any]:
+def verify_manifest(results_dir: Path, manifest_path: Path | None = None, *, pattern: str = "*.csv") -> dict[str, Any]:
     mp = manifest_path or (results_dir / "paper_figures_manifest.json")
     manifest = json.loads(mp.read_text(encoding="utf-8"))
-    data = load_results(results_dir)
+    pattern = manifest.get("pattern") or pattern
+    data = load_results(results_dir, pattern)
     figs = manifest.get("figures", {})
     errors: list[str] = []
     checked = 0
