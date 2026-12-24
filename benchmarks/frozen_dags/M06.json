@@ -1,0 +1,164 @@
+{
+  "case_id": "M06",
+  "frozen_at": "2026-12-24T13:39:53.958584+08:00",
+  "model": "deepseek-ai/DeepSeek-V4.1-Flash",
+  "source": "Planner",
+  "planner_attempts": 1,
+  "node_count": 5,
+  "dag": {
+    "root_goal": "实现优惠券发放与核销逻辑模块 solution.py（CouponService 类），支持满减/折扣模板、有效期、发行量与每人限领次数限制，提供 create_template、claim(user_id, template_id)、redeem(user_id, coupon_id, order_amount)->float（返回优惠金额）。",
+    "nodes": [
+      {
+        "node_id": "plan_requirements",
+        "title": "需求分析与任务拆解",
+        "goal_description": "梳理优惠券模板（满减/折扣）、有效期、发行量、每人限领次数、核销门槛与优惠金额计算规则，明确 CouponService 的 create_template、claim、redeem 三个方法的输入输出契约与边界条件（超库存、超限领、过期、未达门槛等），输出任务拆解与验收要点清单。",
+        "required_tags": [
+          "planning",
+          "decomposition"
+        ],
+        "aux_tags": [
+          "architecture"
+        ],
+        "preferred_role": "PlannerAgent",
+        "depends_on": [],
+        "extra_constraints": "产物入口固定为 solution.py，核心类与函数定义在顶层，便于 from solution import CouponService。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "design_api_model",
+        "title": "接口与数据模型设计",
+        "goal_description": "设计 CouponService 的类结构、内部数据结构（模板表、券实例、用户领券计数）与三个方法的签名、参数、返回值及异常语义；明确满减与折扣两类模板的优惠金额计算公式、有效期判断方式、发行量与每人限领次数的校验顺序，输出接口说明文档。",
+        "required_tags": [
+          "architecture",
+          "api"
+        ],
+        "aux_tags": [
+          "database"
+        ],
+        "preferred_role": "DesignerAgent",
+        "depends_on": [
+          "plan_requirements"
+        ],
+        "extra_constraints": "redeem 返回 float 优惠金额；金额计算需明确四舍五入或截断规则；所有方法定义在 solution.py 顶层类 CouponService 内。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "code_coupon_service",
+        "title": "CouponService 核心实现",
+        "goal_description": "在 solution.py 中实现 CouponService 类：create_template 创建满减/折扣模板并记录有效期、发行量、每人限领次数；claim(user_id, template_id) 校验库存与人均限领并生成券实例；redeem(user_id, coupon_id, order_amount) 校验归属、有效期、使用状态与门槛后返回 float 优惠金额。",
+        "required_tags": [
+          "python",
+          "coding"
+        ],
+        "aux_tags": [
+          "algorithm"
+        ],
+        "preferred_role": "CoderAgent",
+        "depends_on": [
+          "design_api_model"
+        ],
+        "extra_constraints": "仅使用 Python 标准库；不得硬编码密钥；方法名与参数名严格遵循约定；超库存与超限领时抛出明确异常或返回失败标识。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "test_edge_cases",
+        "title": "边界单元测试与验证",
+        "goal_description": "编写 pytest 单元测试覆盖：超库存领券失败、超人均限领失败、未达门槛核销失败、过期券核销失败、重复核销失败、满减与折扣金额计算正确性、有效期边界时刻等；在沙箱运行 pytest 并给出客观验收结论与缺陷定位。（涉及核心代码文件 solution.py）",
+        "required_tags": [
+          "testing",
+          "edge-case"
+        ],
+        "aux_tags": [
+          "debug",
+          "python"
+        ],
+        "preferred_role": "TesterAgent",
+        "depends_on": [
+          "code_coupon_service"
+        ],
+        "extra_constraints": "测试文件独立于 solution.py，通过 from solution import CouponService 导入；不得修改 solution.py 的公开接口。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "review_and_doc",
+        "title": "代码审查与工程文档",
+        "goal_description": "审查 solution.py 的代码质量与安全规范（无硬编码密钥、无注入风险、异常处理合理），核对接口与设计文档一致性，撰写 README 说明模块用法、模板类型、限制规则与示例调用。",
+        "required_tags": [
+          "review",
+          "markdown"
+        ],
+        "aux_tags": [
+          "security",
+          "python"
+        ],
+        "preferred_role": "DocReviewerAgent",
+        "depends_on": [
+          "code_coupon_service",
+          "test_edge_cases"
+        ],
+        "extra_constraints": "审查结论需明确指出是否满足隐藏验收重点方向：超库存领券失败、超人均限领失败、门槛核销金额正确。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      }
+    ]
+  }
+}

@@ -1,0 +1,135 @@
+{
+  "case_id": "S08",
+  "frozen_at": "2026-12-24T13:39:46.083785+08:00",
+  "model": "deepseek-ai/DeepSeek-V4.1-Flash",
+  "source": "Planner",
+  "planner_attempts": 1,
+  "node_count": 4,
+  "dag": {
+    "root_goal": "实现布隆过滤器模块 solution.py，提供 BloomFilter(capacity: int, error_rate: float = 0.01) 类，内置位数组与多哈希种子（仅用标准库 hashlib 实现双哈希生成多个哈希位），支持 add(item)、might_contain(item) 与 estimated_false_positive_rate()。",
+    "nodes": [
+      {
+        "node_id": "design_bloom_filter",
+        "title": "布隆过滤器接口与算法设计",
+        "goal_description": "明确 BloomFilter(capacity: int, error_rate: float = 0.01) 的构造参数校验规则、位数组长度 m 与哈希函数个数 k 的计算公式（m = ceil(-n*ln(p)/(ln2)^2)，k = round(m/n*ln2)），定义 add(item)、might_contain(item) 与 estimated_false_positive_rate() 的输入输出语义与边界行为（capacity<=0、error_rate 不在 (0,1) 时抛 ValueError），并约定使用 hashlib 双哈希（如 sha256 取前 16 字节拆分为两个 64 位整数 h1、h2，第 i 个位置为 (h1 + i*h2) % m）生成 k 个位索引。输出设计说明文档。",
+        "required_tags": [
+          "architecture",
+          "algorithm"
+        ],
+        "aux_tags": [
+          "api"
+        ],
+        "preferred_role": "DesignerAgent",
+        "depends_on": [],
+        "extra_constraints": "仅使用 Python 标准库 hashlib，不引入第三方依赖；兼容 Python 3.11；所有类与函数定义在 solution.py 顶层。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "implement_bloom_filter",
+        "title": "实现 solution.py 布隆过滤器核心类",
+        "goal_description": "在 solution.py 顶层实现 BloomFilter 类：__init__(capacity, error_rate=0.01) 计算 m 与 k 并初始化位数组（bytearray 或整数位图）与哈希种子；add(item) 将 item 编码为 bytes 后用 hashlib 双哈希生成 k 个位索引并置位；might_contain(item) 检查全部 k 个位是否置位并返回 bool；estimated_false_positive_rate() 基于当前已置位比例估算误判率（(1 - e^(-k*n/m))^k 或 (置位比例)^k）。同时提供模块级 __all__ 与必要注释。",
+        "required_tags": [
+          "python",
+          "coding",
+          "algorithm"
+        ],
+        "aux_tags": [
+          "debug"
+        ],
+        "preferred_role": "CoderAgent",
+        "depends_on": [
+          "design_bloom_filter"
+        ],
+        "extra_constraints": "仅使用标准库 hashlib；item 支持 str 与 bytes 输入；不得使用随机数导致结果不可复现；类与函数定义在 solution.py 顶层以便 from solution import BloomFilter。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "test_bloom_filter",
+        "title": "编写并运行布隆过滤器边界测试",
+        "goal_description": "编写 pytest 测试用例验证：已加入元素 might_contain 零漏报；未加入元素误判率低于 error_rate 阈值（含大样本统计验证）；estimated_false_positive_rate() 返回值在 [0,1] 且随元素增加单调不减；capacity/error_rate 非法参数抛 ValueError；空过滤器行为；str 与 bytes 输入一致性。在沙箱运行 pytest 并给出客观验收结论与缺陷定位。（涉及核心代码文件 solution.py）",
+        "required_tags": [
+          "testing",
+          "edge-case",
+          "debug"
+        ],
+        "aux_tags": [
+          "python"
+        ],
+        "preferred_role": "TesterAgent",
+        "depends_on": [
+          "implement_bloom_filter"
+        ],
+        "extra_constraints": "测试文件独立于 solution.py，不修改被测实现；统计误判率测试需使用固定随机种子保证可复现。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "review_and_document",
+        "title": "代码审查与工程文档汇总",
+        "goal_description": "审查 solution.py 的代码质量与安全规范（无硬编码密钥、无危险 eval/exec、参数校验完备、哈希实现符合双哈希约定），核对接口与设计一致，并撰写 README 说明模块用法、参数含义、复杂度与误判率估算公式。",
+        "required_tags": [
+          "review",
+          "security",
+          "markdown"
+        ],
+        "aux_tags": [
+          "python"
+        ],
+        "preferred_role": "DocReviewerAgent",
+        "depends_on": [
+          "implement_bloom_filter",
+          "test_bloom_filter"
+        ],
+        "extra_constraints": "审查结论需明确列出发现的问题与修复建议；文档使用 Markdown。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      }
+    ]
+  }
+}

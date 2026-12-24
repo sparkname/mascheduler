@@ -1,0 +1,195 @@
+{
+  "case_id": "S03",
+  "frozen_at": "2026-12-24T13:39:41.784475+08:00",
+  "model": "deepseek-ai/DeepSeek-V4.1-Flash",
+  "source": "Planner",
+  "planner_attempts": 1,
+  "node_count": 6,
+  "dag": {
+    "root_goal": "实现短链 ID 生成与解析纯逻辑模块（solution.py），提供 ShortLinkCodec(expire_seconds=3600) 类，支持 encode(url)->短码、decode(code)->原url（过期或不存在抛 ValueError）、Base62 编解码与碰撞处理。",
+    "nodes": [
+      {
+        "node_id": "node_plan_requirements",
+        "title": "需求分析与模块边界规划",
+        "goal_description": "梳理 ShortLinkCodec 的公开接口契约：encode(url)->短码、decode(code)->原 url、Base62 编解码函数、过期判定与碰撞处理语义；明确异常类型（ValueError）、时间源可注入性、线程安全与纯逻辑无外部依赖约束，输出模块边界与验收要点清单。",
+        "required_tags": [
+          "planning",
+          "decomposition"
+        ],
+        "aux_tags": [
+          "architecture"
+        ],
+        "preferred_role": "PlannerAgent",
+        "depends_on": [],
+        "extra_constraints": "所有核心类与函数必须定义在 solution.py 顶层，支持 from solution import ShortLinkCodec 直接导入；不引入第三方依赖。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_design_api",
+        "title": "接口与数据结构设计",
+        "goal_description": "输出 solution.py 的详细设计：ShortLinkCodec 类属性与方法签名、Base62 编解码函数签名与字符表约定、内部存储结构（短码->(url, expire_at) 映射与 url->短码 去重映射）、碰撞重试策略、过期清理策略、时间源注入方式，以及 ValueError 触发条件说明。",
+        "required_tags": [
+          "architecture",
+          "api"
+        ],
+        "aux_tags": [
+          "algorithm"
+        ],
+        "preferred_role": "DesignerAgent",
+        "depends_on": [
+          "node_plan_requirements"
+        ],
+        "extra_constraints": "设计需保证万级生成无重复短码；短码长度随容量增长；expire_seconds 支持自定义与 None 表示永不过期。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_code_base62",
+        "title": "Base62 编解码实现",
+        "goal_description": "在 solution.py 顶层实现 Base62 编码与解码函数（如 base62_encode(int)->str、base62_decode(str)->int），使用固定字符表，处理 0 值、前导零、非法字符与空串等边界情况，保证编解码互逆。",
+        "required_tags": [
+          "python",
+          "coding"
+        ],
+        "aux_tags": [
+          "algorithm"
+        ],
+        "preferred_role": "CoderAgent",
+        "depends_on": [
+          "node_design_api"
+        ],
+        "extra_constraints": "纯 Python 实现，无第三方依赖；非法输入抛出 ValueError。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_code_codec",
+        "title": "ShortLinkCodec 核心实现",
+        "goal_description": "在 solution.py 顶层实现 ShortLinkCodec(expire_seconds=3600) 类：encode(url) 生成唯一短码并记录过期时间，decode(code) 返回原 url，短码不存在或已过期时抛出 ValueError；实现碰撞检测与重试（如自增序列 + 随机盐/重试），支持可注入时间源以便测试过期逻辑。",
+        "required_tags": [
+          "python",
+          "coding"
+        ],
+        "aux_tags": [
+          "algorithm",
+          "debug"
+        ],
+        "preferred_role": "CoderAgent",
+        "depends_on": [
+          "node_design_api",
+          "node_code_base62"
+        ],
+        "extra_constraints": "万级连续 encode 不得产生重复短码；decode 对过期短码必须抛 ValueError；不得硬编码密钥或使用外部存储。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_test_codec",
+        "title": "单元测试与边界验证",
+        "goal_description": "编写并运行 pytest 测试：Base62 编解码互逆与边界值、encode/decode 互逆、万级生成短码唯一性、过期短码 decode 抛 ValueError、不存在短码抛 ValueError、碰撞处理路径、空串与超长 URL 等边界场景，输出客观验收结论与缺陷定位。（涉及核心代码文件 solution.py）",
+        "required_tags": [
+          "testing",
+          "edge-case"
+        ],
+        "aux_tags": [
+          "python",
+          "debug"
+        ],
+        "preferred_role": "TesterAgent",
+        "depends_on": [
+          "node_code_codec"
+        ],
+        "extra_constraints": "测试需通过注入可控时间源验证过期逻辑，避免真实 sleep 导致测试缓慢。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_review_docs",
+        "title": "代码审查与工程文档",
+        "goal_description": "审查 solution.py 的接口一致性、异常处理规范、无硬编码敏感信息与无注入风险，核对顶层导出符号可被 from solution import 正确导入，并撰写 README 说明用法、参数语义与测试结论。",
+        "required_tags": [
+          "review",
+          "markdown"
+        ],
+        "aux_tags": [
+          "security",
+          "python"
+        ],
+        "preferred_role": "DocReviewerAgent",
+        "depends_on": [
+          "node_test_codec"
+        ],
+        "extra_constraints": "文档需包含 encode/decode/Base62 函数的最小可运行示例。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      }
+    ]
+  }
+}

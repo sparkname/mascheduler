@@ -108,10 +108,11 @@ class EventBus:
             yield eid, etype, format_sse(eid, etype, data)
 
         key = stream_key(task_id)
+        last_ping_mono = asyncio.get_event_loop().time()
         while True:
             try:
-                # XREAD strictly after cursor; short block gives timely disconnect & ping behavior
-                block_ms = int(min(max(ping_interval_sec, 0.1), 15.0) * 1000)
+                # 5s block gives timely disconnect detection; emit : ping comment every ping_interval_sec
+                block_ms = int(min(max(ping_interval_sec, 1.0), 5.0) * 1000)
                 res = await self.redis.xread({key: cursor}, count=100, block=block_ms)
                 got = False
                 for _sname, entries in res or []:
@@ -120,7 +121,9 @@ class EventBus:
                         cursor = eid_s
                         got = True
                         yield eid_s, etype, format_sse(eid_s, etype, data)
-                if not got:
+                now_mono = asyncio.get_event_loop().time()
+                if not got and now_mono - last_ping_mono >= ping_interval_sec:
+                    last_ping_mono = now_mono
                     yield None, "ping", ": ping\n\n"
             except asyncio.CancelledError:
                 raise

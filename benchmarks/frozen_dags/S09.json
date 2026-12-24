@@ -1,0 +1,165 @@
+{
+  "case_id": "S09",
+  "frozen_at": "2026-12-24T13:39:48.541821+08:00",
+  "model": "deepseek-ai/DeepSeek-V4.1-Flash",
+  "source": "Planner",
+  "planner_attempts": 1,
+  "node_count": 5,
+  "dag": {
+    "root_goal": "实现优先级任务队列模块 solution.py，提供 PriorityTaskQueue 类，支持 push(task_id, priority, payload=None, delay_seconds=0.0) 和 pop(now=None)（高优先级数值大者优先，同优先级 FIFO，延迟任务到期前不出队，并支持 peek_ready(now=None)）。",
+    "nodes": [
+      {
+        "node_id": "node_plan",
+        "title": "需求分析与任务拆解",
+        "goal_description": "明确 PriorityTaskQueue 的接口语义、优先级比较规则、同优先级 FIFO 规则、延迟任务到期判定规则与 peek_ready 行为，输出实现与验收要点清单。",
+        "required_tags": [
+          "planning",
+          "decomposition"
+        ],
+        "aux_tags": [
+          "architecture"
+        ],
+        "preferred_role": "PlannerAgent",
+        "depends_on": [],
+        "extra_constraints": "所有核心类与函数必须定义在 solution.py 顶层，便于 from solution import PriorityTaskQueue。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_design",
+        "title": "队列数据结构与接口设计",
+        "goal_description": "设计 PriorityTaskQueue 的内部数据结构与公开接口契约，明确 push(task_id, priority, payload=None, delay_seconds=0.0)、pop(now=None)、peek_ready(now=None) 的参数、返回值与异常行为，并说明延迟任务到期判定与同优先级 FIFO 的实现方案。",
+        "required_tags": [
+          "architecture",
+          "api"
+        ],
+        "aux_tags": [
+          "algorithm"
+        ],
+        "preferred_role": "DesignerAgent",
+        "depends_on": [
+          "node_plan"
+        ],
+        "extra_constraints": "接口签名必须与需求完全一致；now 为 None 时使用当前时间；延迟任务到期前不得出队。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_impl",
+        "title": "PriorityTaskQueue 核心实现",
+        "goal_description": "在 solution.py 顶层实现 PriorityTaskQueue 类及 push、pop、peek_ready 方法，保证高优先级数值大者优先、同优先级 FIFO、延迟任务到期前不出队，并处理空队列与 now 参数。",
+        "required_tags": [
+          "python",
+          "coding",
+          "algorithm"
+        ],
+        "aux_tags": [
+          "debug"
+        ],
+        "preferred_role": "CoderAgent",
+        "depends_on": [
+          "node_design"
+        ],
+        "extra_constraints": "仅使用 Python 标准库；所有核心类与函数定义在 solution.py 顶层；不得硬编码测试数据。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_test",
+        "title": "边界单元测试与验收验证",
+        "goal_description": "编写并运行 pytest 单元测试，覆盖不同优先级出队顺序、同优先级 FIFO、延迟任务未到期不出队、到期后可出队、peek_ready 行为、空队列与 now 参数等边界场景，给出客观验收结论与缺陷定位。（涉及核心代码文件 solution.py）",
+        "required_tags": [
+          "testing",
+          "edge-case",
+          "debug"
+        ],
+        "aux_tags": [
+          "python"
+        ],
+        "preferred_role": "TesterAgent",
+        "depends_on": [
+          "node_impl"
+        ],
+        "extra_constraints": "测试需直接 from solution import PriorityTaskQueue；重点验证隐藏验收方向：不同优先级出队顺序、同优先级 FIFO、延迟不到期不出队。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_review",
+        "title": "代码审查与工程文档",
+        "goal_description": "审查 solution.py 的接口一致性、边界处理与安全规范，确认无硬编码密钥或注入风险，并撰写 README 说明模块用法、复杂度与验收结果。",
+        "required_tags": [
+          "review",
+          "security",
+          "markdown"
+        ],
+        "aux_tags": [
+          "python"
+        ],
+        "preferred_role": "DocReviewerAgent",
+        "depends_on": [
+          "node_impl",
+          "node_test"
+        ],
+        "extra_constraints": "文档需说明 push/pop/peek_ready 的语义与延迟任务处理规则。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      }
+    ]
+  }
+}

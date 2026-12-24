@@ -1,0 +1,194 @@
+{
+  "case_id": "C03",
+  "frozen_at": "2026-12-24T13:40:06.598570+08:00",
+  "model": "deepseek-ai/DeepSeek-V4.1-Flash",
+  "source": "Planner",
+  "planner_attempts": 1,
+  "node_count": 6,
+  "dag": {
+    "root_goal": "实现进程内消息队列与订阅模块 solution.py（MessageBroker 类）：主题 Topic 订阅 subscribe(topic, group, consumer_id)、publish(topic, payload)->msg_id、poll(group, consumer_id)、ack(msg_id, consumer_id)、未 ack 超时重投（requeue_unacked(timeout_sec)）与超过最大重试次数进死信队列 list_dead_letters()。",
+    "nodes": [
+      {
+        "node_id": "plan_requirements",
+        "title": "需求拆解与验收要点规划",
+        "goal_description": "梳理 MessageBroker 的核心语义：Topic 订阅 subscribe(topic, group, consumer_id)、publish(topic, payload)->msg_id、poll(group, consumer_id)、ack(msg_id, consumer_id)、requeue_unacked(timeout_sec)、list_dead_letters()；明确多消费者组独立消费、未 ack 超时重投、超过最大重试次数进死信队列的验收要点与边界条件，输出任务边界说明。",
+        "required_tags": [
+          "planning",
+          "decomposition"
+        ],
+        "aux_tags": [
+          "architecture"
+        ],
+        "preferred_role": "PlannerAgent",
+        "depends_on": [],
+        "extra_constraints": "不编写具体测试代码，只输出语义约定与边界清单",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "design_api_model",
+        "title": "MessageBroker 接口与内部数据结构设计",
+        "goal_description": "设计 MessageBroker 类的公开方法签名与返回约定（subscribe/publish/poll/ack/requeue_unacked/list_dead_letters），以及内部数据结构：按 topic 与 group 隔离的队列、消息状态（待投递/已投递未确认/已确认/死信）、msg_id 生成规则、重试计数与超时时间戳字段；输出模块边界与接口文档。",
+        "required_tags": [
+          "architecture",
+          "api"
+        ],
+        "aux_tags": [
+          "database"
+        ],
+        "preferred_role": "DesignerAgent",
+        "depends_on": [
+          "plan_requirements"
+        ],
+        "extra_constraints": "所有核心类与函数定义在 solution.py 顶层，便于 from solution import MessageBroker；字段命名采用 snake_case，兼容 Python 3.11",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "code_broker_core",
+        "title": "实现 MessageBroker 核心订阅与发布逻辑",
+        "goal_description": "在 solution.py 顶层实现 MessageBroker 类：subscribe(topic, group, consumer_id) 注册消费者组与消费者；publish(topic, payload) 生成唯一 msg_id 并向该 topic 下所有消费者组投递消息副本；poll(group, consumer_id) 按组独立拉取该消费者可消费的消息并记录投递时间与重试计数。",
+        "required_tags": [
+          "python",
+          "coding"
+        ],
+        "aux_tags": [
+          "algorithm"
+        ],
+        "preferred_role": "CoderAgent",
+        "depends_on": [
+          "design_api_model"
+        ],
+        "extra_constraints": "多消费者组之间消费互不影响，每组独立维护消费进度；不引入第三方依赖",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "code_ack_requeue_dlq",
+        "title": "实现 ack、超时重投与死信队列逻辑",
+        "goal_description": "在 solution.py 中实现 ack(msg_id, consumer_id) 确认消息并清理未确认状态；requeue_unacked(timeout_sec) 扫描超过 timeout_sec 未确认的消息并重新入队，重试次数递增；当重试次数超过最大重试次数时将消息移入死信队列；list_dead_letters() 返回死信消息列表。",
+        "required_tags": [
+          "python",
+          "coding"
+        ],
+        "aux_tags": [
+          "algorithm",
+          "debug"
+        ],
+        "preferred_role": "CoderAgent",
+        "depends_on": [
+          "code_broker_core"
+        ],
+        "extra_constraints": "重投与死信判定需保证幂等与状态一致，避免重复入队或重复进死信",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "test_broker",
+        "title": "编写并运行边界单元测试",
+        "goal_description": "编写 pytest 单元测试覆盖：多消费者组独立消费互不影响、poll 后未 ack 超时重投、超过最大重试次数进入死信队列、ack 后不再重投、list_dead_letters 返回内容正确、空队列与未知 group/consumer 等边界场景；在沙箱运行 pytest 并给出客观验收结论与缺陷定位。（涉及核心代码文件 solution.py）",
+        "required_tags": [
+          "testing",
+          "edge-case"
+        ],
+        "aux_tags": [
+          "python",
+          "debug"
+        ],
+        "preferred_role": "TesterAgent",
+        "depends_on": [
+          "code_ack_requeue_dlq"
+        ],
+        "extra_constraints": "测试需通过 from solution import MessageBroker 导入，不修改 solution.py 公开接口",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "review_and_docs",
+        "title": "代码审查与工程文档汇总",
+        "goal_description": "审查 solution.py 的代码质量与安全规范（无硬编码密钥、无危险动态执行、状态管理无泄漏），核对接口与设计文档一致性，撰写 README 说明模块用法、方法语义、重投与死信机制及测试结论。",
+        "required_tags": [
+          "review",
+          "markdown"
+        ],
+        "aux_tags": [
+          "security",
+          "python"
+        ],
+        "preferred_role": "DocReviewerAgent",
+        "depends_on": [
+          "test_broker"
+        ],
+        "extra_constraints": "文档需明确多消费者组隔离、超时重投与死信队列的行为说明",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      }
+    ]
+  }
+}

@@ -1,12 +1,16 @@
-"""FastAPI application entrypoint and lifecycle management."""
+"""FastAPI application entrypoint, lifecycle and SPA static hosting."""
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 
-from app.api import agents, debug_page, events, health, tasks
+from app.api import agents, benchmark, debug_page, events, health, tasks
+from app.benchmark.service import BenchmarkBatchManager
 from app.core.config import get_settings
 from app.core.logging import setup_logging
 from app.db.session import create_engine, create_redis_client, create_session_factory
@@ -15,6 +19,8 @@ from app.llm.deepseek_client import LLMClient
 from app.llm.embedding import EmbeddingClient
 from app.sandbox import SandboxRunner
 from app.scheduler.engine import SchedulerEngine
+
+FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
 
 
 @asynccontextmanager
@@ -50,9 +56,15 @@ async def lifespan(app: FastAPI):
     app.state.engine = scheduler
     await scheduler.start()
 
+    app.state.benchmark_manager = BenchmarkBatchManager(
+        settings=settings,
+        session_factory=session_factory,
+        engine=scheduler,
+        llm=llm_client,
+    )
+
     yield
 
-    # Graceful shutdown: cancel running jobs, release slots & heartbeats, close pools
     try:
         await scheduler.stop()
     except Exception:
@@ -70,7 +82,7 @@ async def lifespan(app: FastAPI):
 def create_app() -> FastAPI:
     app = FastAPI(
         title="MAS Scheduler - Multi-Agent Dynamic Task Scheduling System",
-        version="0.3.0",
+        version="0.4.0",
         lifespan=lifespan,
     )
     app.add_middleware(
@@ -84,7 +96,31 @@ def create_app() -> FastAPI:
     app.include_router(tasks.router, prefix="/api/tasks", tags=["tasks"])
     app.include_router(events.router, prefix="/api/tasks", tags=["events"])
     app.include_router(agents.router, prefix="/api/agents", tags=["agents"])
+    app.include_router(benchmark.router, prefix="/api/benchmark", tags=["benchmark"])
     app.include_router(debug_page.router)
+
+    if (FRONTEND_DIST / "assets").exists():
+        app.mount(
+            "/assets",
+            StaticFiles(directory=str(FRONTEND_DIST / "assets")),
+            name="assets",
+        )
+
+    # SPA history-mode fallback: / and /benchmark serve built Vue app when dist exists.
+    # Registered LAST so /api/* and /debug keep priority.
+    @app.get("/{full_path:path}", include_in_schema=False)
+    async def spa_fallback(full_path: str, request: Request):
+        if full_path.startswith("api/"):
+            raise HTTPException(status_code=404, detail="API route not found")
+        dist_index = FRONTEND_DIST / "index.html"
+        if dist_index.exists():
+            return FileResponse(str(dist_index))
+        return {
+            "message": "Vue frontend dist not built yet. Run `npm run build` in frontend/ (dev server: http://127.0.0.1:5173)",
+            "debug_page": "/debug",
+            "docs": "/docs",
+        }
+
     return app
 
 

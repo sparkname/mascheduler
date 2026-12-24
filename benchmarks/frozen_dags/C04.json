@@ -1,0 +1,229 @@
+{
+  "case_id": "C04",
+  "frozen_at": "2026-12-24T13:40:08.287723+08:00",
+  "model": "deepseek-ai/DeepSeek-V4.1-Flash",
+  "source": "Planner",
+  "planner_attempts": 1,
+  "node_count": 7,
+  "dag": {
+    "root_goal": "实现定时任务调度内核模块 solution.py（SchedulerKernel(db_path) 类，支持 SQLite 持久化）：Cron 五段表达式解析 next_run_time(cron_expr, after_ts)、基于时间戳租约锁的抢任务 acquire_lease(task_id, worker_id, lease_sec)（同一时刻只有一个 worker 成功）、失败重试标记与执行日志查询 query_logs(task_id)。",
+    "nodes": [
+      {
+        "node_id": "node_plan_scope",
+        "title": "需求拆解与模块边界规划",
+        "goal_description": "梳理 SchedulerKernel(db_path) 的职责边界与核心能力：Cron 五段表达式解析与 next_run_time(cron_expr, after_ts)、基于时间戳租约锁的 acquire_lease(task_id, worker_id, lease_sec)、失败重试标记与 query_logs(task_id)。明确 solution.py 顶层导出类与函数清单、异常与返回值约定、并发唯一性语义与超时重调度语义，输出任务拆解与验收要点清单。",
+        "required_tags": [
+          "planning",
+          "decomposition"
+        ],
+        "aux_tags": [
+          "architecture"
+        ],
+        "preferred_role": "PlannerAgent",
+        "depends_on": [],
+        "extra_constraints": "所有核心类与函数必须定义在 solution.py 顶层，支持 from solution import SchedulerKernel 直接导入；不编造具体测试代码。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_design_api_db",
+        "title": "接口契约与 SQLite 表结构设计",
+        "goal_description": "输出 solution.py 的接口契约文档：SchedulerKernel(db_path) 构造、next_run_time(cron_expr, after_ts) 的入参与返回时间戳语义（含时区与边界约定）、acquire_lease(task_id, worker_id, lease_sec) 的返回结构与竞争失败语义、失败重试标记接口、query_logs(task_id) 返回字段。同时输出 SQLite DDL：任务表、租约表（含 lease_expire_ts、worker_id、版本/唯一约束）、执行日志表（含状态、重试次数、错误信息、时间戳），并说明保证同一时刻仅一个 worker 抢到租约的原子 SQL 方案（如条件 UPDATE 或唯一索引）。",
+        "required_tags": [
+          "architecture",
+          "api",
+          "database"
+        ],
+        "aux_tags": [
+          "planning"
+        ],
+        "preferred_role": "DesignerAgent",
+        "depends_on": [
+          "node_plan_scope"
+        ],
+        "extra_constraints": "字段命名 snake_case；时间统一使用整数时间戳；DDL 需兼容 Python 3.11 内置 sqlite3。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_cron_impl",
+        "title": "Cron 五段表达式解析与 next_run_time 实现",
+        "goal_description": "在 solution.py 中实现 Cron 五段表达式（分 时 日 月 周）解析器与 next_run_time(cron_expr, after_ts)：支持 *、列表、范围、步长语法，校验非法表达式并抛出明确异常，正确计算严格大于 after_ts 的下一次触发时间戳，处理月末、闰年、跨月跨年与周字段语义。",
+        "required_tags": [
+          "python",
+          "coding",
+          "algorithm"
+        ],
+        "aux_tags": [
+          "edge-case"
+        ],
+        "preferred_role": "CoderAgent",
+        "depends_on": [
+          "node_design_api_db"
+        ],
+        "extra_constraints": "纯标准库实现，不引入第三方依赖；函数定义在 solution.py 顶层。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_lease_impl",
+        "title": "租约锁与任务抢取实现",
+        "goal_description": "在 solution.py 中实现 SchedulerKernel 的 SQLite 持久化层与 acquire_lease(task_id, worker_id, lease_sec)：基于时间戳租约（lease_expire_ts）实现原子抢取，保证同一时刻仅一个 worker 成功；租约过期后允许其他 worker 重新抢取（超时重调度）；支持任务注册与租约释放/续期辅助方法。",
+        "required_tags": [
+          "python",
+          "coding",
+          "database"
+        ],
+        "aux_tags": [
+          "algorithm"
+        ],
+        "preferred_role": "CoderAgent",
+        "depends_on": [
+          "node_design_api_db"
+        ],
+        "extra_constraints": "使用事务与条件更新保证并发唯一性；避免 SQL 字符串拼接注入；所有方法定义在 solution.py 顶层类中。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_retry_log_impl",
+        "title": "失败重试标记与执行日志查询实现",
+        "goal_description": "在 solution.py 中实现任务执行结果记录、失败重试标记（记录失败原因、递增重试次数、按策略标记可重试/终止）以及 query_logs(task_id) 查询接口，返回按时间排序的执行日志列表（含状态、重试次数、worker_id、错误信息、时间戳），并支持按任务过滤与空结果处理。",
+        "required_tags": [
+          "python",
+          "coding",
+          "database"
+        ],
+        "aux_tags": [
+          "api"
+        ],
+        "preferred_role": "CoderAgent",
+        "depends_on": [
+          "node_design_api_db"
+        ],
+        "extra_constraints": "日志写入与租约状态更新需保持一致；查询参数化防注入。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_test_verify",
+        "title": "边界单元测试与验收验证",
+        "goal_description": "编写并运行 pytest 测试覆盖：Cron 表达式各类语法与边界（月末、闰年、跨年、非法表达式）、next_run_time 严格大于 after_ts、多 worker 并发抢同一任务仅一个成功、租约过期后超时重调度成功、失败重试标记与 query_logs 返回内容正确性。给出客观验收结论与缺陷定位。（涉及核心代码文件 solution.py）",
+        "required_tags": [
+          "testing",
+          "debug",
+          "edge-case"
+        ],
+        "aux_tags": [
+          "python"
+        ],
+        "preferred_role": "TesterAgent",
+        "depends_on": [
+          "node_cron_impl",
+          "node_lease_impl",
+          "node_retry_log_impl"
+        ],
+        "extra_constraints": "测试使用临时 SQLite 文件或内存库，不依赖外部服务；失败需给出可复现的最小用例。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_review_docs",
+        "title": "代码审查与工程文档汇总",
+        "goal_description": "审查 solution.py 的安全与工程质量（SQL 注入、硬编码密钥、资源释放、异常处理、并发正确性），核对接口与设计契约一致性，撰写 README 说明模块用法、接口说明、表结构、并发与重试语义及已知限制。",
+        "required_tags": [
+          "review",
+          "security",
+          "markdown"
+        ],
+        "aux_tags": [
+          "python"
+        ],
+        "preferred_role": "DocReviewerAgent",
+        "depends_on": [
+          "node_test_verify"
+        ],
+        "extra_constraints": "审查结论需明确列出问题与修复建议；文档使用 Markdown。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      }
+    ]
+  }
+}

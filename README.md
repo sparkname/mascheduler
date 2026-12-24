@@ -7,7 +7,11 @@
 - [x] **第 1 步：基础骨架与云端适配层**（已完成并全部验收通过：health 五项 true、pytest 13 passed 含云端真调与 MySQL token 计费落库）
 - [x] **第 2 步：调度内核与核心算法**（已完成并全部验收通过：自实现 Kahn/depth/环检测 SCC 反馈/BFS 闭包、多维加权分配器 Cap/Rep/LoadFree/Sem + theta_cap 能力缺口、B1/B2/B3/Ours 策略、Redis Lua 槽位锁与看门狗、结果缓存、EWMA 信誉、Planner JSON 与环自修复；全量 pytest 39 passed 含 10 表述真调 10/10 通过）
 - [x] **第 3 步：Agent 通信、三级降级与 HITL 闭环**（BaseAgent+5 角色模板、产物目录规范、Docker 隔离沙箱镜像 `mascheduler-sandbox:1.0` 与本地兜底、L0~L3 降级及 `auto_hitl=false` 失败跳过、挂起快照与 Redis Stream 事件总线 + SSE Last-Event-ID、主动挂起协作式取消、resume Redis 锁+CAS 409、Redis 重启从 MySQL 恢复槽位；7 节点双分支真实云端故障注入+resume DoD 全通过；极简联调页 `GET /debug`）
-- [ ] 第 4 步：Vue 3 三合一可视化大屏
+- [x] **第 4 步：Vue 3 三合一可视化大屏**（已完成并全部验收通过：Vite+Vue3+TS+Pinia+Element Plus+Vue Flow+Dagre LR+ECharts；真实 Chrome 浏览器端到端 DoD 3 部分全过、JS 报错 0 个）
+  - DAG 画布：8 状态配色与动效严格对齐方案 §8.2（含 PENDING 上游挂起浅黄锁、READY 呼吸、RUNNING 蓝框脉冲+流动入边、WAITING_HUMAN 琥珀黄 1.2s 强闪、SKIPPED 灰虚线）；手动拖拽坐标 localStorage 持久化不被状态刷新覆盖；SSE 以快照 `last_event_id` 为起点增量订阅、断线原生 `Last-Event-ID` 重连 + 快照静默对齐，刷新页面 `task_id` 与 `started_at` 不变。
+  - HITL 闭环弹窗：失败原因 + 近 3 次重试摘要、修改 Prompt / 附加约束 / 接手 Agent 下拉（Auto 或指定实例）/ 高级项（模型档位、超时上限、强制下游重跑）、影响范围提示条；「仅保存不执行」「恢复执行」防连点与 409 冲突刷新；多挂起队列横幅与非打断通知；关闭弹窗或刷新后队列横幅仍可一键重开。
+  - 右侧 Agent 面板：6 实例槽位与信誉、当前执行任务与时长、ECharts 完成量堆叠柱图与信誉折线、最近 20 条实时事件。
+  - 底部策略对比控制台（`/` 与 `/benchmark` 均直达）：B1/B2/B3/Ours 多选 + A1~A4 消融预设，30 个基准用例（S01~S10 / M01~M10 / C01~C10）已全部用真实 Planner 预生成并冻结 DAG（`benchmarks/frozen_dags/`），跑批默认 `auto_hitl=false` + `cache_enabled=false`，3 秒轮询，四指标（成功率 / Makespan / 平均 Token / Jain 公平指数）并排柱状图 + 均值/标准差表 + 明细点击回放 + CSV 导出。注：第 4 步用例得分暂用运行时节点通过率代理（`score_mode=runtime_node_pass_proxy`），第 5 步将替换为密封终考 `CaseScore`。
 - [ ] 第 5 步：基准测试与论文实验出图
 
 ## 环境准备说明
@@ -46,3 +50,29 @@ cd backend
 
 - `mysql` / `redis` / `docker_sandbox` 表示本地依赖连通性
 - `deepseek_key` / `siliconflow_key` 表示 `.env` 中已填入有效格式的 API Key（填入非占位符后自动变 true）
+
+## 前端启动与使用（第 4 步）
+
+```bash
+# 方式一（推荐，单端口直接体验完整大屏）：构建生产包后由 FastAPI 直接托管
+cd frontend
+npm install --registry=https://registry.npmmirror.com
+npm run build
+# 确保后端 uvicorn 已在 8000 端口运行（不要用 --reload 跑长跑批）：
+# 浏览器直接访问：
+#   http://127.0.0.1:8000/            主工作台（默认选中底部「策略对比」Tab）
+#   http://127.0.0.1:8000/benchmark   同一工作台并定位到策略对比控制台
+
+# 方式二：前端热更新开发模式（Vite 5173 端口，自动把 /api 代理到 8000）
+cd frontend
+npm run dev
+# 浏览器访问 http://127.0.0.1:5173/
+
+# 前端类型检查
+npm run type-check
+```
+
+大屏内置两个一键验收入口：
+1. **「一键 HITL 故障演示」**：载入内置 7 节点预设（A→B→D 与 C→E→F 汇合 G），在启动前给 B 注入持续故障并设 `max_retries=1`（`auto_hitl=true`），B 耗尽重试后进入 `WAITING_HUMAN` 琥珀黄强闪并弹出 HITL 窗口；修改目标描述并指定 `CoderAgent-2` 点击「恢复执行」，可观察上游与并行分支零重跑、仅重跑当前节点及下游子图直至最终 `SUCCESS`。
+2. **策略对比控制台「快速演示」**：B1/B2/B3/Ours 四策略在 S01、S02 冻结 DAG 上交错跑批（共 8 个 Job），实时查看四张指标柱状图与汇总表；也可切换全部 30 用例、调整重复次数与 A1~A4 消融预设跑正式实验。
+3. 浏览器自动化端到端验收脚本（需本机已安装 Chrome 与 `playwright`）：`python scripts/verify_step4_dod_browser.py`。

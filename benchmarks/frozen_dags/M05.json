@@ -1,0 +1,229 @@
+{
+  "case_id": "M05",
+  "frozen_at": "2026-12-24T13:39:54.493679+08:00",
+  "model": "deepseek-ai/DeepSeek-V4.1-Flash",
+  "source": "Planner",
+  "planner_attempts": 1,
+  "node_count": 7,
+  "dag": {
+    "root_goal": "实现博客文章与评论 FastAPI 系统（app/main.py 暴露 app，SQLite 存储）：文章发布、草稿/发布状态流转、评论楼中楼回复（parent_id）与文章 comment_count 同步更新，草稿不可被公开接口访问。",
+    "nodes": [
+      {
+        "node_id": "node_requirements_plan",
+        "title": "需求拆解与验收要点规划",
+        "goal_description": "梳理需求中的核心实体（文章、评论）、状态流转规则（draft/published）、公开接口可见性约束（草稿不可公开访问）、评论楼中楼 parent_id 语义与 comment_count 同步规则，输出模块边界与验收要点清单，明确入口 app/main.py 暴露 app 对象、SQLite 内存或临时文件存储、断网可运行等工程约束。",
+        "required_tags": [
+          "planning",
+          "decomposition"
+        ],
+        "aux_tags": [
+          "architecture"
+        ],
+        "preferred_role": "PlannerAgent",
+        "depends_on": [],
+        "extra_constraints": "不编写具体测试代码，只输出验收要点与模块边界说明",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_design_api_db",
+        "title": "接口与数据库设计",
+        "goal_description": "设计 SQLite 表结构（articles、comments）与 REST API 契约：文章创建/更新/发布/草稿切换/列表/详情/删除，评论创建（支持 parent_id 楼中楼）/删除/列表；明确草稿在公开列表与详情接口中不可见（返回 404 或过滤），明确评论增删时 articles.comment_count 的同步更新策略（含父评论删除时子评论处理规则）。输出接口路径、方法、请求响应字段与 SQL DDL。",
+        "required_tags": [
+          "api",
+          "database"
+        ],
+        "aux_tags": [
+          "architecture"
+        ],
+        "preferred_role": "DesignerAgent",
+        "depends_on": [
+          "node_requirements_plan"
+        ],
+        "extra_constraints": "字段命名采用 snake_case；数据库使用 SQLite 内存或临时文件，禁止依赖外部 MySQL；兼容 Python 3.11 与 FastAPI TestClient",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_impl_models_db",
+        "title": "数据模型与数据库层实现",
+        "goal_description": "实现 SQLite 连接管理、建表初始化（articles、comments 表，含 parent_id 外键与 comment_count 字段）以及数据访问层函数，支持文章与评论的增删改查、状态字段读写与 comment_count 原子更新，确保应用启动时自动建表且可在内存或临时文件数据库下运行。（涉及核心代码文件 app/main.py）",
+        "required_tags": [
+          "python",
+          "database",
+          "coding"
+        ],
+        "aux_tags": [
+          "coding"
+        ],
+        "preferred_role": "CoderAgent",
+        "depends_on": [
+          "node_design_api_db"
+        ],
+        "extra_constraints": "使用参数化 SQL 防止注入；不硬编码密钥；数据库路径可通过环境变量或默认临时文件配置",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_impl_articles_api",
+        "title": "文章接口与状态流转实现",
+        "goal_description": "在 app/main.py 中实现 FastAPI 应用对象 app 及文章相关路由：创建文章（默认草稿）、更新文章、草稿与发布状态流转、公开文章列表与详情（草稿不可被公开接口访问）、删除文章；请求响应模型与设计契约一致。",
+        "required_tags": [
+          "python",
+          "api",
+          "coding"
+        ],
+        "aux_tags": [
+          "coding"
+        ],
+        "preferred_role": "CoderAgent",
+        "depends_on": [
+          "node_design_api_db",
+          "node_impl_models_db"
+        ],
+        "extra_constraints": "app/main.py 必须暴露名为 app 的 FastAPI 实例；草稿访问公开接口返回 404；不依赖外部网络服务",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_impl_comments_api",
+        "title": "评论楼中楼与计数同步实现",
+        "goal_description": "在 app/main.py 中实现评论相关路由：创建评论（支持 parent_id 楼中楼回复，校验父评论存在且属于同一文章）、删除评论（按设计规则处理子评论）、查询文章评论列表；评论创建与删除时同步更新对应文章的 comment_count，保证计数与评论表一致。",
+        "required_tags": [
+          "python",
+          "api",
+          "coding"
+        ],
+        "aux_tags": [
+          "coding"
+        ],
+        "preferred_role": "CoderAgent",
+        "depends_on": [
+          "node_design_api_db",
+          "node_impl_models_db"
+        ],
+        "extra_constraints": "comment_count 更新需与评论增删在同一事务内完成；草稿文章的评论接口按设计约束处理",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_test_acceptance",
+        "title": "边界单元测试与验收验证",
+        "goal_description": "使用 FastAPI TestClient 编写并运行 pytest 测试，覆盖：文章发布与草稿/发布状态流转、草稿不可被公开列表与详情接口访问、评论创建与删除后 comment_count 同步、楼中楼 parent_id 回复与非法 parent_id 边界、删除评论对计数的影响等场景，输出客观验收结论与缺陷定位。（涉及核心代码文件 app/main.py）",
+        "required_tags": [
+          "testing",
+          "edge-case",
+          "debug"
+        ],
+        "aux_tags": [
+          "python"
+        ],
+        "preferred_role": "TesterAgent",
+        "depends_on": [
+          "node_impl_articles_api",
+          "node_impl_comments_api"
+        ],
+        "extra_constraints": "测试使用 SQLite 内存或临时文件，断网可运行；发现缺陷需给出具体定位信息",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_review_docs",
+        "title": "代码审查与工程文档汇总",
+        "goal_description": "审查 app/main.py 及数据层代码的安全与规范问题（SQL 注入、硬编码密钥、异常处理、事务一致性），核对接口与设计契约一致性，撰写工程 README 报告，说明运行方式、接口清单、状态流转与 comment_count 同步机制及测试结论。",
+        "required_tags": [
+          "review",
+          "security",
+          "markdown"
+        ],
+        "aux_tags": [
+          "python"
+        ],
+        "preferred_role": "DocReviewerAgent",
+        "depends_on": [
+          "node_test_acceptance"
+        ],
+        "extra_constraints": "输出 Markdown 格式 README；如发现严重缺陷需在报告中明确列出",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      }
+    ]
+  }
+}

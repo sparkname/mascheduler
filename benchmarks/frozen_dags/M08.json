@@ -1,0 +1,165 @@
+{
+  "case_id": "M08",
+  "frozen_at": "2026-12-24T13:40:00.584533+08:00",
+  "model": "deepseek-ai/DeepSeek-V4.1-Flash",
+  "source": "Planner",
+  "planner_attempts": 1,
+  "node_count": 5,
+  "dag": {
+    "root_goal": "实现停车场计费引擎 solution.py（ParkingBillingEngine 类，支持配置免费时长、首小时费率、后续每小时费率、24小时封顶与夜间折扣时段），提供 enter_plate(plate, ts)、exit_plate(plate, ts)->float 返回应收费用，未入场车辆出场抛 ValueError。",
+    "nodes": [
+      {
+        "node_id": "node_plan_requirements",
+        "title": "需求分析与计费规则拆解",
+        "goal_description": "梳理 ParkingBillingEngine 的配置项（免费时长、首小时费率、后续每小时费率、24小时封顶、夜间折扣时段）与计费语义，明确 enter_plate/exit_plate 的输入输出契约、时间戳格式假设、未入场出场抛 ValueError 的边界条件，输出一份自包含的规则说明文档供后续设计与编码使用。",
+        "required_tags": [
+          "planning",
+          "decomposition"
+        ],
+        "aux_tags": [
+          "architecture"
+        ],
+        "preferred_role": "PlannerAgent",
+        "depends_on": [],
+        "extra_constraints": "产物入口固定为 solution.py，所有核心类与函数定义在 solution.py 顶层，便于直接 from solution import ... 导入。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_design_api",
+        "title": "类接口与计费模型设计",
+        "goal_description": "设计 ParkingBillingEngine 的构造函数参数、配置字段命名（snake_case）、enter_plate(plate, ts) 与 exit_plate(plate, ts)->float 的方法签名与异常约定，定义计费分段模型（免费时长、首小时、后续每小时、24小时封顶、夜间折扣时段）与内部状态结构（车牌到入场时间的映射），输出接口说明文档。",
+        "required_tags": [
+          "api",
+          "architecture"
+        ],
+        "aux_tags": [
+          "database"
+        ],
+        "preferred_role": "DesignerAgent",
+        "depends_on": [
+          "node_plan_requirements"
+        ],
+        "extra_constraints": "所有类与函数定义在 solution.py 顶层；字段命名采用 snake_case，兼容 Python 3.11。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_code_engine",
+        "title": "计费引擎核心实现",
+        "goal_description": "在 solution.py 顶层实现 ParkingBillingEngine 类：支持配置免费时长、首小时费率、后续每小时费率、24小时封顶与夜间折扣时段；实现 enter_plate(plate, ts) 记录入场时间，exit_plate(plate, ts)->float 计算并返回应收费用，未入场车辆出场抛出 ValueError；确保不同停留时长费用精确匹配、免费时长内返回 0 元。",
+        "required_tags": [
+          "python",
+          "coding",
+          "algorithm"
+        ],
+        "aux_tags": [
+          "debug"
+        ],
+        "preferred_role": "CoderAgent",
+        "depends_on": [
+          "node_design_api"
+        ],
+        "extra_constraints": "产物入口固定为 solution.py，核心类与函数定义在 solution.py 顶层，便于直接 from solution import ... 导入；金额计算避免浮点误差累积。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_test_engine",
+        "title": "边界单元测试与验收验证",
+        "goal_description": "针对 ParkingBillingEngine 编写边界单元测试并在沙箱运行 pytest，覆盖不同停留时长费用精确匹配、免费时长内 0 元、未入场车辆出场抛 ValueError、24小时封顶与夜间折扣时段等场景，给出客观验收结论与缺陷定位。（涉及核心代码文件 solution.py）",
+        "required_tags": [
+          "testing",
+          "edge-case"
+        ],
+        "aux_tags": [
+          "python",
+          "debug"
+        ],
+        "preferred_role": "TesterAgent",
+        "depends_on": [
+          "node_code_engine"
+        ],
+        "extra_constraints": "测试需可直接导入 solution.py 顶层类与函数；不得修改核心计费语义以迁就测试。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_review_docs",
+        "title": "代码审查与工程文档汇总",
+        "goal_description": "审查 solution.py 的代码质量与安全规范（无硬编码密钥、无注入风险、异常处理规范），核对接口约定与需求覆盖度，撰写工程 README 报告说明配置项、计费规则与使用示例。",
+        "required_tags": [
+          "review",
+          "security",
+          "markdown"
+        ],
+        "aux_tags": [
+          "python"
+        ],
+        "preferred_role": "DocReviewerAgent",
+        "depends_on": [
+          "node_code_engine",
+          "node_test_engine"
+        ],
+        "extra_constraints": "文档需明确 solution.py 为固定产物入口及顶层导入方式。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      }
+    ]
+  }
+}

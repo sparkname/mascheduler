@@ -1,0 +1,165 @@
+{
+  "case_id": "S04",
+  "frozen_at": "2026-12-24T13:39:40.809589+08:00",
+  "model": "deepseek-ai/DeepSeek-V4.1-Flash",
+  "source": "Planner",
+  "planner_attempts": 1,
+  "node_count": 5,
+  "dag": {
+    "root_goal": "实现对称加解密封装工具模块 solution.py（优先使用标准库 hashlib/hmac 派生密钥流与 HMAC 完整性校验的 AuthenticatedCipher 类，禁止 ECB 与硬编码密钥；若环境有 cryptography 可用 Fernet），提供 encrypt(plaintext: str)->str 与 decrypt(token: str)->str，密文随机且篡改后解密抛 ValueError。",
+    "nodes": [
+      {
+        "node_id": "node_plan_requirements",
+        "title": "需求分析与任务规划",
+        "goal_description": "梳理需求边界：明确 solution.py 顶层需暴露 AuthenticatedCipher 类及 encrypt(plaintext: str)->str、decrypt(token: str)->str 接口；确定安全约束（禁止 ECB 模式、禁止硬编码密钥、必须使用随机 nonce/盐、HMAC 完整性校验、篡改抛 ValueError）；确定优先使用标准库 hashlib/hmac 派生密钥流，cryptography 可用时可选 Fernet；输出模块边界与验收要点清单。",
+        "required_tags": [
+          "planning",
+          "decomposition"
+        ],
+        "aux_tags": [
+          "architecture"
+        ],
+        "preferred_role": "PlannerAgent",
+        "depends_on": [],
+        "extra_constraints": "不编写具体测试代码，仅输出需求与验收要点清单",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_design_crypto",
+        "title": "加密方案与接口设计",
+        "goal_description": "设计 AuthenticatedCipher 的密钥派生与加解密方案：使用 os.urandom 生成随机盐/nonce，通过 hashlib.pbkdf2_hmac 或 HKDF 派生加密密钥与 MAC 密钥；采用 CTR 风格密钥流（hashlib 计数器模式）或 Fernet 作为可选后端；设计 token 编码格式（如 base64 编码的 nonce||ciphertext||hmac 结构）；定义 encrypt/decrypt 的输入输出类型、异常类型（ValueError）与常量时间比较（hmac.compare_digest）；输出接口与模块边界说明文档。",
+        "required_tags": [
+          "architecture",
+          "api"
+        ],
+        "aux_tags": [
+          "security"
+        ],
+        "preferred_role": "DesignerAgent",
+        "depends_on": [
+          "node_plan_requirements"
+        ],
+        "extra_constraints": "禁止 ECB 模式与硬编码密钥；密钥必须运行时随机生成或由外部注入；token 需自包含 nonce 以便解密",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_code_cipher",
+        "title": "实现 AuthenticatedCipher 与加解密接口",
+        "goal_description": "在 solution.py 顶层实现 AuthenticatedCipher 类及 encrypt(plaintext: str)->str、decrypt(token: str)->str 函数。使用标准库 hashlib/hmac 派生密钥流与 HMAC 完整性校验，每次加密使用 os.urandom 生成随机 nonce 保证密文随机；解密时先校验 HMAC（hmac.compare_digest），校验失败或格式非法抛 ValueError；若环境存在 cryptography 可提供 Fernet 可选后端但不得作为唯一依赖；禁止 ECB 与硬编码密钥。",
+        "required_tags": [
+          "python",
+          "coding"
+        ],
+        "aux_tags": [
+          "security",
+          "algorithm"
+        ],
+        "preferred_role": "CoderAgent",
+        "depends_on": [
+          "node_design_crypto"
+        ],
+        "extra_constraints": "所有核心类与函数定义在 solution.py 顶层，支持 from solution import AuthenticatedCipher, encrypt, decrypt；兼容 Python 3.11；不得硬编码密钥",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_test_cipher",
+        "title": "边界测试与验收验证",
+        "goal_description": "编写并运行 pytest 测试，覆盖：同一明文多次加密密文不同（随机性）、encrypt/decrypt 往返还原（含空串、Unicode、长文本）、篡改密文任意字节后 decrypt 抛 ValueError、非法 token 格式抛 ValueError、密钥不硬编码检查；在沙箱运行测试并给出客观验收结论与缺陷定位。（涉及核心代码文件 solution.py）",
+        "required_tags": [
+          "testing",
+          "edge-case"
+        ],
+        "aux_tags": [
+          "debug",
+          "python"
+        ],
+        "preferred_role": "TesterAgent",
+        "depends_on": [
+          "node_code_cipher"
+        ],
+        "extra_constraints": "测试需通过 from solution import 导入；覆盖随机性、还原性、篡改抛异常三个重点方向",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_review_docs",
+        "title": "安全审查与工程文档",
+        "goal_description": "审查 solution.py 是否存在硬编码密钥、ECB 模式、不安全随机源、异常处理缺失等安全规范问题；撰写 README 说明模块用法、token 格式、安全假设与测试结论汇总。",
+        "required_tags": [
+          "review",
+          "security"
+        ],
+        "aux_tags": [
+          "markdown",
+          "python"
+        ],
+        "preferred_role": "DocReviewerAgent",
+        "depends_on": [
+          "node_code_cipher",
+          "node_test_cipher"
+        ],
+        "extra_constraints": "审查结论需明确列出安全合规项与遗留风险",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      }
+    ]
+  }
+}

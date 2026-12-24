@@ -1,0 +1,165 @@
+{
+  "case_id": "S06",
+  "frozen_at": "2026-12-24T13:39:40.893768+08:00",
+  "model": "deepseek-ai/DeepSeek-V4.1-Flash",
+  "source": "Planner",
+  "planner_attempts": 1,
+  "node_count": 5,
+  "dag": {
+    "root_goal": "实现金额转中文财务大写字符串模块 solution.py，提供 amount_to_chinese_upper(amount) -> str（接受 int/float/Decimal/str，精确到分四舍五入，正确处理负数、0 元、万级/亿级连续零、角分边界）。",
+    "nodes": [
+      {
+        "node_id": "node_spec_plan",
+        "title": "需求分析与规则拆解",
+        "goal_description": "梳理金额转中文财务大写的完整规则：输入类型归一化（int/float/Decimal/str）、四舍五入到分、负数与零元表达、万/亿级连续零合并规则、角分边界（如 0.05、0.10、0.01、整元无角分）表达，输出规则清单与边界用例清单，作为设计与测试依据。",
+        "required_tags": [
+          "planning",
+          "decomposition"
+        ],
+        "aux_tags": [
+          "architecture"
+        ],
+        "preferred_role": "PlannerAgent",
+        "depends_on": [],
+        "extra_constraints": "规则清单需覆盖 0 元、万/亿连续零、角分边界、负数四类场景，不编写具体测试代码。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_interface_design",
+        "title": "模块接口与算法方案设计",
+        "goal_description": "设计 solution.py 顶层函数签名 amount_to_chinese_upper(amount) -> str 及内部辅助函数划分（输入归一化、分单位整数化、整数部分分组转换、小数角分转换、零合并与拼接），明确异常处理策略（非法输入抛出 ValueError/TypeError）与中文数字/单位映射表，输出接口与算法设计说明。",
+        "required_tags": [
+          "architecture",
+          "api"
+        ],
+        "aux_tags": [
+          "algorithm"
+        ],
+        "preferred_role": "DesignerAgent",
+        "depends_on": [
+          "node_spec_plan"
+        ],
+        "extra_constraints": "所有核心函数定义在 solution.py 顶层，便于 from solution import amount_to_chinese_upper 直接导入；兼容 Python 3.11。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_core_impl",
+        "title": "核心转换逻辑编码实现",
+        "goal_description": "在 solution.py 中实现 amount_to_chinese_upper(amount) -> str：使用 Decimal 进行输入归一化与 ROUND_HALF_UP 四舍五入到分，实现整数部分按万/亿分组的中文大写转换与连续零合并、角分部分转换、负数前缀与零元特例处理，输出完整可导入的 solution.py。",
+        "required_tags": [
+          "python",
+          "coding",
+          "algorithm"
+        ],
+        "aux_tags": [
+          "debug"
+        ],
+        "preferred_role": "CoderAgent",
+        "depends_on": [
+          "node_interface_design"
+        ],
+        "extra_constraints": "禁止使用浮点直接运算金额；不得硬编码针对特定输入的返回值；函数定义在 solution.py 顶层。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_edge_tests",
+        "title": "边界单元测试与验证",
+        "goal_description": "编写 pytest 单元测试覆盖 0 元、万级/亿级连续零（如 100000000、100010000、100000001）、角分边界（0.01、0.05、0.10、0.99、1.00、四舍五入进位）、负数（-0.01、-100.50、-0.004 舍入为 0）以及 int/float/Decimal/str 多种输入类型，在沙箱运行 pytest 并给出客观验收结论与缺陷定位。（涉及核心代码文件 solution.py）",
+        "required_tags": [
+          "testing",
+          "edge-case",
+          "debug"
+        ],
+        "aux_tags": [
+          "python"
+        ],
+        "preferred_role": "TesterAgent",
+        "depends_on": [
+          "node_core_impl"
+        ],
+        "extra_constraints": "测试文件独立于 solution.py，通过 from solution import amount_to_chinese_upper 导入；发现缺陷需给出最小复现输入。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_review_docs",
+        "title": "代码审查与工程文档",
+        "goal_description": "审查 solution.py 的代码质量与安全规范（无硬编码密钥、无注入风险、输入校验完备、Decimal 精度处理正确），核对接口约定与顶层函数导出，撰写 README 说明用法、支持输入类型、舍入规则与已知边界行为。",
+        "required_tags": [
+          "review",
+          "security",
+          "markdown"
+        ],
+        "aux_tags": [
+          "python"
+        ],
+        "preferred_role": "DocReviewerAgent",
+        "depends_on": [
+          "node_core_impl",
+          "node_edge_tests"
+        ],
+        "extra_constraints": "审查结论需明确列出通过项与遗留问题；README 使用 Markdown 格式。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      }
+    ]
+  }
+}

@@ -1,0 +1,290 @@
+{
+  "case_id": "C07",
+  "frozen_at": "2026-12-24T13:40:16.307211+08:00",
+  "model": "deepseek-ai/DeepSeek-V4.1-Flash",
+  "source": "Planner",
+  "planner_attempts": 1,
+  "node_count": 9,
+  "dag": {
+    "root_goal": "实现 API 网关核心中间件 FastAPI 应用（app/main.py 暴露 app）：支持路由映射转发（本地模拟后端 handler 字典路由）、Bearer Token 鉴权（无 Token 或错误 Token 401，可用配置 token）、按路由维度限流（触发 429）、请求日志落盘/内存查询接口与响应耗时 X-Response-Time 响应头。",
+    "nodes": [
+      {
+        "node_id": "node_plan",
+        "title": "需求拆解与模块边界规划",
+        "goal_description": "分析需求，明确网关中间件各模块边界（路由转发、鉴权、限流、日志、响应头）及依赖关系，输出任务拆解与验收要点清单。",
+        "required_tags": [
+          "planning",
+          "decomposition"
+        ],
+        "aux_tags": [
+          "architecture"
+        ],
+        "preferred_role": "PlannerAgent",
+        "depends_on": [],
+        "extra_constraints": "产物入口固定为 app/main.py 并暴露 app 对象；沙箱断网，数据库仅用 SQLite 内存或临时文件。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_design",
+        "title": "接口与数据模型设计",
+        "goal_description": "设计 FastAPI 应用结构、路由转发映射（本地模拟后端 handler 字典）、Bearer Token 鉴权规则、按路由维度限流策略、请求日志存储模型（SQLite 内存/临时文件）与日志查询接口，输出接口文档与 SQL DDL。",
+        "required_tags": [
+          "architecture",
+          "api",
+          "database"
+        ],
+        "aux_tags": [
+          "planning"
+        ],
+        "preferred_role": "DesignerAgent",
+        "depends_on": [
+          "node_plan"
+        ],
+        "extra_constraints": "明确 401/404/429 状态码语义与 X-Response-Time 响应头格式；字段命名 snake_case，兼容 Python 3.11。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_core_app",
+        "title": "FastAPI 应用骨架与路由转发实现",
+        "goal_description": "在 app/main.py 创建并暴露 FastAPI 应用对象 app，实现本地模拟后端 handler 字典路由映射转发，未知路由返回 404，并挂载中间件基础结构。",
+        "required_tags": [
+          "python",
+          "coding"
+        ],
+        "aux_tags": [
+          "api"
+        ],
+        "preferred_role": "CoderAgent",
+        "depends_on": [
+          "node_design"
+        ],
+        "extra_constraints": "入口固定 app/main.py 且暴露 app；不得依赖外部网络或 MySQL。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_auth_rate_limit",
+        "title": "Bearer Token 鉴权与按路由限流中间件",
+        "goal_description": "实现 Bearer Token 鉴权（无 Token 或错误 Token 返回 401，支持配置 token）与按路由维度限流（超限返回 429），并集成到 FastAPI 中间件链路。（涉及核心代码文件 app/main.py）",
+        "required_tags": [
+          "python",
+          "coding",
+          "algorithm"
+        ],
+        "aux_tags": [
+          "security"
+        ],
+        "preferred_role": "CoderAgent",
+        "depends_on": [
+          "node_design"
+        ],
+        "extra_constraints": "鉴权与限流逻辑需可配置，限流计数按路由维度隔离。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_logging_middleware",
+        "title": "请求日志落盘与 X-Response-Time 响应头",
+        "goal_description": "实现请求日志中间件，记录请求方法、路径、状态码、耗时等并落盘/写入 SQLite（内存或临时文件），同时为响应添加 X-Response-Time 响应头。（涉及核心代码文件 app/main.py）",
+        "required_tags": [
+          "python",
+          "coding"
+        ],
+        "aux_tags": [
+          "database"
+        ],
+        "preferred_role": "CoderAgent",
+        "depends_on": [
+          "node_design"
+        ],
+        "extra_constraints": "日志存储使用 SQLite 内存或临时文件，确保断网沙箱可运行。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_log_query_api",
+        "title": "请求日志查询接口实现",
+        "goal_description": "实现请求日志查询接口（内存/SQLite 查询），支持按路由、状态码等条件查询已记录请求日志。（涉及核心代码文件 app/main.py）",
+        "required_tags": [
+          "python",
+          "coding",
+          "api"
+        ],
+        "aux_tags": [
+          "database"
+        ],
+        "preferred_role": "CoderAgent",
+        "depends_on": [
+          "node_logging_middleware"
+        ],
+        "extra_constraints": "查询接口需与日志中间件写入的数据模型一致。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_integration",
+        "title": "中间件链路集成与入口校验",
+        "goal_description": "将路由转发、鉴权、限流、日志与响应头中间件按正确顺序集成到 app/main.py 的 app 对象，确保 TestClient 可导入并验证无 Token 401、未知路由 404、限流 429、携带 X-Response-Time。",
+        "required_tags": [
+          "python",
+          "coding",
+          "debug"
+        ],
+        "aux_tags": [
+          "api"
+        ],
+        "preferred_role": "CoderAgent",
+        "depends_on": [
+          "node_core_app",
+          "node_auth_rate_limit",
+          "node_logging_middleware",
+          "node_log_query_api"
+        ],
+        "extra_constraints": "中间件顺序需保证鉴权/限流先于转发，日志与响应头覆盖所有响应。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_testing",
+        "title": "边界单元测试与验收验证",
+        "goal_description": "使用 TestClient 编写并运行 pytest 测试，覆盖无 Token 401、错误 Token 401、未知路由 404、限流 429、X-Response-Time 响应头及日志查询接口，输出客观验收结论与缺陷定位。（涉及核心代码文件 app/main.py）",
+        "required_tags": [
+          "testing",
+          "edge-case",
+          "debug"
+        ],
+        "aux_tags": [
+          "python"
+        ],
+        "preferred_role": "TesterAgent",
+        "depends_on": [
+          "node_integration"
+        ],
+        "extra_constraints": "测试需在断网沙箱运行，不依赖外部服务。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_review_docs",
+        "title": "代码安全审查与工程文档",
+        "goal_description": "审查代码中的硬编码密钥、注入等安全规范问题，撰写工程 README 报告，说明运行方式、接口与验收结果。",
+        "required_tags": [
+          "review",
+          "security",
+          "markdown"
+        ],
+        "aux_tags": [
+          "python"
+        ],
+        "preferred_role": "DocReviewerAgent",
+        "depends_on": [
+          "node_testing"
+        ],
+        "extra_constraints": "文档需说明 app/main.py 暴露 app 的入口约定与配置 token 方式。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      }
+    ]
+  }
+}

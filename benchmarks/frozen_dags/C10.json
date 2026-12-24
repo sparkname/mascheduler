@@ -1,0 +1,165 @@
+{
+  "case_id": "C10",
+  "frozen_at": "2026-12-24T13:40:16.011281+08:00",
+  "model": "deepseek-ai/DeepSeek-V4.1-Flash",
+  "source": "Planner",
+  "planner_attempts": 1,
+  "node_count": 5,
+  "dag": {
+    "root_goal": "模拟微服务下订单创建、库存预占、积分扣减三步 Saga 流程模块 solution.py（SagaCoordinator 类）：execute_order(order_req)->dict 按序调用可独立注入故障的 order_service / inventory_service / points_service 客户端接口，任一步失败触发已执行步骤的逆向补偿（取消订单/释放库存/退回积分），并提供补偿日志表 query_compensation_logs()。",
+    "nodes": [
+      {
+        "node_id": "node_plan_saga",
+        "title": "Saga 流程与补偿语义拆解",
+        "goal_description": "明确三步正向动作（创建订单、预占库存、扣减积分）与对应逆向补偿（取消订单、释放库存、退回积分）的触发条件、执行顺序、幂等与日志字段定义，输出模块边界与状态机说明，作为后续设计与编码依据。",
+        "required_tags": [
+          "planning",
+          "decomposition"
+        ],
+        "aux_tags": [
+          "architecture"
+        ],
+        "preferred_role": "PlannerAgent",
+        "depends_on": [],
+        "extra_constraints": "补偿必须按已执行步骤的逆序进行；明确库存不足与积分异常两类失败路径的补偿范围。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_design_api",
+        "title": "SagaCoordinator 接口与日志表设计",
+        "goal_description": "设计 SagaCoordinator 类接口：execute_order(order_req)->dict 的入参字段、返回结构（成功/失败、步骤状态、补偿结果）、三个可注入故障的客户端接口签名（order_service / inventory_service / points_service）以及 query_compensation_logs() 返回的补偿日志表字段与 SQL DDL。",
+        "required_tags": [
+          "api",
+          "database"
+        ],
+        "aux_tags": [
+          "architecture"
+        ],
+        "preferred_role": "DesignerAgent",
+        "depends_on": [
+          "node_plan_saga"
+        ],
+        "extra_constraints": "所有核心类与函数定义在 solution.py 顶层，支持 from solution import SagaCoordinator；字段命名采用 snake_case，兼容 Python 3.11。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_code_coordinator",
+        "title": "SagaCoordinator 正向流程与补偿实现",
+        "goal_description": "在 solution.py 顶层实现 SagaCoordinator 类：execute_order 按序调用 order_service、inventory_service、points_service，任一步失败时按逆序对已执行步骤执行补偿（取消订单/释放库存/退回积分），并记录补偿日志；实现 query_compensation_logs() 返回完整日志。",
+        "required_tags": [
+          "python",
+          "coding"
+        ],
+        "aux_tags": [
+          "algorithm",
+          "debug"
+        ],
+        "preferred_role": "CoderAgent",
+        "depends_on": [
+          "node_design_api"
+        ],
+        "extra_constraints": "客户端接口必须可独立注入故障以便测试；库存不足时不得产生脏写；积分异常时必须自动释放已预占库存；补偿日志需完整记录步骤、结果与原因。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_test_saga",
+        "title": "Saga 边界与补偿路径测试验证",
+        "goal_description": "编写并运行 pytest 用例覆盖：全流程成功、订单创建失败、库存不足失败（验证无脏写）、积分扣减异常（验证已预占库存自动释放）、补偿日志完整性校验，输出客观验收结论与缺陷定位。（涉及核心代码文件 solution.py）",
+        "required_tags": [
+          "testing",
+          "edge-case"
+        ],
+        "aux_tags": [
+          "python",
+          "debug"
+        ],
+        "preferred_role": "TesterAgent",
+        "depends_on": [
+          "node_code_coordinator"
+        ],
+        "extra_constraints": "测试需通过注入故障客户端模拟各步骤失败；断言补偿日志条数与字段完整性。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_review_doc",
+        "title": "代码审查与工程文档汇总",
+        "goal_description": "审查 solution.py 的安全与规范问题（硬编码密钥、异常处理、日志完整性），并撰写 README 说明 Saga 流程、接口用法与补偿日志查询方式。",
+        "required_tags": [
+          "review",
+          "security"
+        ],
+        "aux_tags": [
+          "markdown",
+          "python"
+        ],
+        "preferred_role": "DocReviewerAgent",
+        "depends_on": [
+          "node_code_coordinator",
+          "node_test_saga"
+        ],
+        "extra_constraints": "审查结论需明确是否满足库存不足无脏写、积分异常自动释放库存、补偿日志完整三项验收重点。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      }
+    ]
+  }
+}

@@ -26,7 +26,13 @@ def create_session_factory(engine: AsyncEngine) -> async_sessionmaker[AsyncSessi
 
 
 def create_redis_client(redis_url: str, decode_responses: bool = True) -> Redis:
-    return Redis.from_url(redis_url, decode_responses=decode_responses)
+    # socket_timeout must exceed XREAD block timeout to avoid spurious read timeouts on idle streams
+    return Redis.from_url(
+        redis_url,
+        decode_responses=decode_responses,
+        socket_timeout=60,
+        socket_connect_timeout=10,
+    )
 
 
 def build_engine_from_settings(settings: AppSettings) -> AsyncEngine:

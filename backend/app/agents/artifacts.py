@@ -43,13 +43,9 @@ class ArtifactStore:
         envelope: MessageEnvelope,
     ) -> str:
         target = self.node_dir(task_id, node_id)
-        if target.exists():
-            # Clean stale generated files from previous attempts so sandbox never sees leftovers
-            for child in target.iterdir():
-                if child.is_dir():
-                    shutil.rmtree(child, ignore_errors=True)
-                else:
-                    child.unlink(missing_ok=True)
+        # Write generated files in place via write_text (truncates/overwrites).
+        # Deliberately avoid unlink/rmtree: repeated deletions inside a long-lived server
+        # process would accumulate and can trigger environment bulk-delete protection.
         target.mkdir(parents=True, exist_ok=True)
 
         written: list[str] = []

@@ -1,0 +1,166 @@
+{
+  "case_id": "S07",
+  "frozen_at": "2026-12-24T13:39:54.284487+08:00",
+  "model": "deepseek-ai/DeepSeek-V4.1-Flash",
+  "source": "Planner",
+  "planner_attempts": 1,
+  "node_count": 5,
+  "dag": {
+    "root_goal": "实现嵌套 dict/list 与点分隔路径键值对互转模块 solution.py，提供 flatten(obj: dict) -> dict 与 unflatten(flat: dict) -> dict，支持数组下标（如 a.b[0].c 或 a.b.0.c 并约定一致）、空字典与空数组保留。",
+    "nodes": [
+      {
+        "node_id": "node_spec_design",
+        "title": "路径语法与边界语义设计",
+        "goal_description": "明确点分隔路径的语法规范：数组下标统一采用 a.b[0].c 形式（并说明是否兼容 a.b.0.c 的解析），定义空字典 {} 与空数组 [] 在扁平化结果中的保留方式（如 a.b 对应 {} 或 [] 的占位键值约定），定义特殊键（含点号、方括号、空字符串、数字字符串键、负数/越界下标）的处理策略与错误行为，输出一份自包含的设计说明供编码与测试对齐。",
+        "required_tags": [
+          "architecture",
+          "decomposition"
+        ],
+        "aux_tags": [
+          "api"
+        ],
+        "preferred_role": "DesignerAgent",
+        "depends_on": [],
+        "extra_constraints": "必须给出 flatten 与 unflatten 的精确函数签名、返回值类型与异常约定；路径语法约定必须唯一且自洽，保证双向转换恒等性可判定。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_flatten_impl",
+        "title": "flatten 扁平化实现",
+        "goal_description": "在 solution.py 顶层实现 flatten(obj: dict) -> dict，递归遍历嵌套 dict/list，将叶子值映射为点分隔路径键；数组元素使用下标路径（如 a.b[0].c）；空字典与空数组按设计约定在结果中保留占位条目；对含点号等特殊字符的键按设计约定处理。",
+        "required_tags": [
+          "python",
+          "coding",
+          "algorithm"
+        ],
+        "aux_tags": [
+          "debug"
+        ],
+        "preferred_role": "CoderAgent",
+        "depends_on": [
+          "node_spec_design"
+        ],
+        "extra_constraints": "函数必须定义在 solution.py 顶层可直接 import；不得引入第三方依赖；不得硬编码测试数据。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_unflatten_impl",
+        "title": "unflatten 还原实现",
+        "goal_description": "在 solution.py 顶层实现 unflatten(flat: dict) -> dict，解析点分隔路径与数组下标段，重建嵌套 dict/list 结构；正确还原空字典与空数组占位条目；对非法路径或冲突路径按设计约定抛出明确异常或给出确定行为。",
+        "required_tags": [
+          "python",
+          "coding",
+          "algorithm"
+        ],
+        "aux_tags": [
+          "debug"
+        ],
+        "preferred_role": "CoderAgent",
+        "depends_on": [
+          "node_spec_design"
+        ],
+        "extra_constraints": "与 flatten 共享同一套路径语法约定，保证 unflatten(flatten(obj)) == obj 对合法输入成立；函数定义在 solution.py 顶层。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_unit_tests",
+        "title": "边界与恒等性单元测试",
+        "goal_description": "编写 pytest 测试覆盖：双向转换恒等性（随机与手工构造的嵌套 dict/list 组合）、空字典与空数组保留、数组下标路径解析、特殊键边界（含点号键、空字符串键、数字字符串键、深层嵌套、单元素数组、混合 dict/list 嵌套）以及非法路径的错误行为，并在沙箱运行 pytest 给出客观验收结论与缺陷定位。（涉及核心代码文件 solution.py）",
+        "required_tags": [
+          "testing",
+          "edge-case",
+          "debug"
+        ],
+        "aux_tags": [
+          "python"
+        ],
+        "preferred_role": "TesterAgent",
+        "depends_on": [
+          "node_flatten_impl",
+          "node_unflatten_impl"
+        ],
+        "extra_constraints": "测试文件独立于 solution.py，通过 from solution import flatten, unflatten 导入；必须实际运行 pytest 并报告通过/失败明细。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_review_docs",
+        "title": "代码审查与使用文档",
+        "goal_description": "审查 solution.py 的实现质量与安全规范（无硬编码密钥、无危险 eval/exec、递归深度与性能风险提示），核对路径语法与设计说明一致性，撰写 README 说明 flatten/unflatten 的用法、路径约定、空容器保留规则与已知限制。",
+        "required_tags": [
+          "review",
+          "markdown",
+          "security"
+        ],
+        "aux_tags": [
+          "python"
+        ],
+        "preferred_role": "DocReviewerAgent",
+        "depends_on": [
+          "node_unit_tests"
+        ],
+        "extra_constraints": "审查结论需明确指出是否存在未覆盖的边界风险；文档使用 Markdown 格式。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      }
+    ]
+  }
+}

@@ -1,0 +1,194 @@
+{
+  "case_id": "C05",
+  "frozen_at": "2026-12-24T13:40:06.344814+08:00",
+  "model": "deepseek-ai/DeepSeek-V4.1-Flash",
+  "source": "Planner",
+  "planner_attempts": 1,
+  "node_count": 6,
+  "dag": {
+    "root_goal": "实现在线商城交易闭环模块 solution.py（MallService 类）：购物车结算 checkout(cart_items)->order_id、订单状态机（待支付/已支付/已发货/已完成/退款中/已退款）流转、第三方支付 Mock 回调幂等 pay_callback(order_id, idempotency_key)（重复回调只处理一次）与申请退款 refund(order_id)（退款成功回补库存，已发货禁止直接退款）。",
+    "nodes": [
+      {
+        "node_id": "node_plan",
+        "title": "需求拆解与模块边界规划",
+        "goal_description": "分析商城交易闭环需求，明确 MallService 的职责边界、订单状态机状态与合法迁移、幂等键语义、退款与库存回补规则，输出任务拆解与验收要点清单。",
+        "required_tags": [
+          "planning",
+          "decomposition"
+        ],
+        "aux_tags": [
+          "architecture"
+        ],
+        "preferred_role": "PlannerAgent",
+        "depends_on": [],
+        "extra_constraints": "明确六种订单状态：待支付/已支付/已发货/已完成/退款中/已退款；明确已发货禁止直接退款。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_design",
+        "title": "接口与数据模型设计",
+        "goal_description": "设计 MallService 类的方法签名（checkout、pay_callback、refund 及状态查询）、订单与库存数据结构、状态机迁移表、幂等键存储结构，输出接口约定文档与模块边界说明。",
+        "required_tags": [
+          "architecture",
+          "api"
+        ],
+        "aux_tags": [
+          "database"
+        ],
+        "preferred_role": "DesignerAgent",
+        "depends_on": [
+          "node_plan"
+        ],
+        "extra_constraints": "所有核心类与函数定义在 solution.py 顶层，支持 from solution import MallService；字段命名采用 snake_case，兼容 Python 3.11。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_code_core",
+        "title": "核心实现：结算与订单状态机",
+        "goal_description": "在 solution.py 中实现 MallService 类骨架、购物车结算 checkout(cart_items)->order_id（校验库存、扣减库存、生成订单）以及订单状态机流转逻辑。",
+        "required_tags": [
+          "python",
+          "coding"
+        ],
+        "aux_tags": [
+          "algorithm"
+        ],
+        "preferred_role": "CoderAgent",
+        "depends_on": [
+          "node_design"
+        ],
+        "extra_constraints": "库存扣减需保证原子性语义，结算失败不得产生脏订单或负库存。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_code_pay_refund",
+        "title": "核心实现：支付回调幂等与退款回补",
+        "goal_description": "在 solution.py 中实现 pay_callback(order_id, idempotency_key) 幂等处理（同一幂等键重复回调只处理一次）与 refund(order_id) 退款流程（退款中到已退款，退款成功回补库存，已发货禁止直接退款）。",
+        "required_tags": [
+          "python",
+          "coding"
+        ],
+        "aux_tags": [
+          "algorithm",
+          "debug"
+        ],
+        "preferred_role": "CoderAgent",
+        "depends_on": [
+          "node_code_core"
+        ],
+        "extra_constraints": "幂等键需持久化于服务实例内；重复回调返回一致结果且不重复变更状态或库存；已发货订单调用 refund 需抛出明确异常或返回失败结果。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_test",
+        "title": "边界单元测试与验收验证",
+        "goal_description": "编写并运行 pytest 测试，覆盖重复支付回调幂等、已发货禁止直接退款、退款库存回补正确性、状态机非法迁移、结算库存不足等边界场景，输出客观验收结论与缺陷定位。（涉及核心代码文件 solution.py）",
+        "required_tags": [
+          "testing",
+          "edge-case"
+        ],
+        "aux_tags": [
+          "python",
+          "debug"
+        ],
+        "preferred_role": "TesterAgent",
+        "depends_on": [
+          "node_code_pay_refund"
+        ],
+        "extra_constraints": "测试需直接 from solution import MallService 导入验证；发现缺陷需给出可复现步骤。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_review_doc",
+        "title": "代码审查与工程文档汇总",
+        "goal_description": "审查 solution.py 的代码质量与安全规范（无硬编码密钥、无注入风险、异常处理完备），撰写 README 说明接口用法、状态机迁移表与幂等/退款设计要点。",
+        "required_tags": [
+          "review",
+          "markdown"
+        ],
+        "aux_tags": [
+          "security",
+          "python"
+        ],
+        "preferred_role": "DocReviewerAgent",
+        "depends_on": [
+          "node_test"
+        ],
+        "extra_constraints": "审查结论需明确列出通过项与遗留风险。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      }
+    ]
+  }
+}

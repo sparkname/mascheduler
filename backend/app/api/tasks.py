@@ -63,18 +63,25 @@ async def create_task(body: CreateTaskRequest, request: Request) -> CreateTaskRe
 
 
 @router.get("")
-async def list_tasks(request: Request) -> list[dict[str, Any]]:
+async def list_tasks(
+    request: Request, include_benchmark: bool = False
+) -> list[dict[str, Any]]:
     session_factory = request.app.state.session_factory
     async with session_factory() as db:
         rows = (
             (
                 await db.execute(
-                    select(Job).order_by(Job.created_at.desc(), Job.id.desc()).limit(50)
+                    select(Job).order_by(Job.created_at.desc(), Job.id.desc()).limit(200)
                 )
             )
             .scalars()
             .all()
         )
+    if not include_benchmark:
+        rows = [
+            j for j in rows if not (j.config_snapshot or {}).get("benchmark_batch_id")
+        ]
+    rows = rows[:50]
     return [
         {
             "task_id": j.id,
@@ -150,9 +157,40 @@ async def get_task_snapshot(task_id: str, request: Request) -> dict[str, Any]:
     }
 
     makespan = 0.0
+    now_naive = __import__("datetime").datetime.now()
     if job.started_at:
-        end = job.finished_at or __import__("datetime").datetime.now()
+        end = job.finished_at or now_naive
         makespan = max(0.0, (end - job.started_at).total_seconds())
+
+    # High-water mark of Redis Stream so a refreshed page can subscribe ONLY to post-snapshot deltas
+    last_event_id: str | None = None
+    try:
+        tail = await redis.xrevrange(f"sse:stream:{task_id}", count=1)
+        if tail:
+            last_event_id = tail[0][0] if isinstance(tail[0][0], str) else tail[0][0].decode()
+    except Exception:
+        last_event_id = None
+
+    row_times = {r.node_id: (r.started_at, r.finished_at) for r in rows}
+
+    node_items = []
+    for n in nodes:
+        st, fin = row_times.get(n.node_id, (None, None))
+        dur = None
+        if st is not None:
+            dur = max(0.0, ((fin or now_naive) - st).total_seconds())
+        node_items.append(
+            {
+                **n.model_dump(mode="json"),
+                "depth": depths.get(n.node_id, 0),
+                "run_count": agent_run_counts.get(n.node_id, 0),
+                "dispatch_count": req_counts.get(n.node_id, 0),
+                "output_summary": output_summaries.get(n.node_id),
+                "started_at": st.isoformat() if st else None,
+                "finished_at": fin.isoformat() if fin else None,
+                "duration_sec": round(dur, 2) if dur is not None else None,
+            }
+        )
 
     return {
         "task_id": job.id,
@@ -165,19 +203,13 @@ async def get_task_snapshot(task_id: str, request: Request) -> dict[str, Any]:
         "finished_at": job.finished_at.isoformat() if job.finished_at else None,
         "makespan_sec": round(makespan, 3),
         "config_snapshot": job.config_snapshot,
+        "benchmark_batch_id": (job.config_snapshot or {}).get("benchmark_batch_id"),
+        "case_id": (job.config_snapshot or {}).get("case_id"),
         "depths": depths,
         "edges": edges,
-        "nodes": [
-            {
-                **n.model_dump(mode="json"),
-                "depth": depths.get(n.node_id, 0),
-                "run_count": agent_run_counts.get(n.node_id, 0),
-                "dispatch_count": req_counts.get(n.node_id, 0),
-                "output_summary": output_summaries.get(n.node_id),
-            }
-            for n in nodes
-        ],
+        "nodes": node_items,
         "hitl_snapshots": hitl_snapshots,
+        "last_event_id": last_event_id,
     }
 
 

@@ -1,0 +1,231 @@
+{
+  "case_id": "M01",
+  "frozen_at": "2026-12-24T13:39:47.226844+08:00",
+  "model": "deepseek-ai/DeepSeek-V4.1-Flash",
+  "source": "Planner",
+  "planner_attempts": 1,
+  "node_count": 7,
+  "dag": {
+    "root_goal": "设计并实现 FastAPI 图书与借阅 CRUD 服务（入口 app/main.py 暴露 app 对象，使用 SQLite :memory: 或临时文件持久化），含图书库存副本数控制、借书/还书状态流转与逾期标记 REST 接口。",
+    "nodes": [
+      {
+        "node_id": "node_plan_scope",
+        "title": "需求拆解与接口范围规划",
+        "goal_description": "梳理图书与借阅业务需求，明确图书 CRUD、库存副本数控制、借书/还书状态流转、逾期标记等核心能力边界，输出模块划分与验收要点清单，作为后续设计与实现的依据。",
+        "required_tags": [
+          "planning",
+          "decomposition"
+        ],
+        "aux_tags": [
+          "architecture"
+        ],
+        "preferred_role": "PlannerAgent",
+        "depends_on": [],
+        "extra_constraints": "聚焦单服务 FastAPI + SQLite，不引入外部数据库依赖。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_design_api_db",
+        "title": "REST 接口与 SQLite 数据模型设计",
+        "goal_description": "设计图书与借阅的数据模型（books、loans 等表结构 SQL DDL），定义 REST API 路径、方法、请求响应字段与错误码，明确库存副本扣减、借完拒绝、重复还书报错、逾期标记的状态流转规则，输出接口文档与建表 SQL。",
+        "required_tags": [
+          "api",
+          "database",
+          "architecture"
+        ],
+        "aux_tags": [
+          "planning"
+        ],
+        "preferred_role": "DesignerAgent",
+        "depends_on": [
+          "node_plan_scope"
+        ],
+        "extra_constraints": "数据库使用 SQLite 内存或临时文件；字段命名采用 snake_case；接口需覆盖图书 CRUD、借书、还书、逾期标记。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_impl_models_db",
+        "title": "数据模型与 SQLite 持久化层实现",
+        "goal_description": "按设计文档实现 SQLite 连接管理、建表初始化与图书/借阅数据访问层，支持内存或临时文件数据库，提供库存副本数原子扣减与归还恢复的基础操作。（涉及核心代码文件 app/main.py）",
+        "required_tags": [
+          "python",
+          "database",
+          "coding"
+        ],
+        "aux_tags": [
+          "debug"
+        ],
+        "preferred_role": "CoderAgent",
+        "depends_on": [
+          "node_design_api_db"
+        ],
+        "extra_constraints": "兼容 Python 3.11，沙箱断网，不依赖外部 MySQL。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_impl_book_crud",
+        "title": "图书 CRUD 接口实现",
+        "goal_description": "在 app/main.py 中暴露 FastAPI 应用对象 app，实现图书创建、查询、更新、删除接口，包含库存副本数字段校验与持久化调用。",
+        "required_tags": [
+          "python",
+          "coding",
+          "api"
+        ],
+        "aux_tags": [
+          "debug"
+        ],
+        "preferred_role": "CoderAgent",
+        "depends_on": [
+          "node_design_api_db",
+          "node_impl_models_db"
+        ],
+        "extra_constraints": "入口固定为 app/main.py 并暴露 app 对象；请求响应字段与设计文档一致。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_impl_borrow_return",
+        "title": "借书/还书状态流转与逾期标记实现",
+        "goal_description": "实现借书接口（校验库存、扣减副本数、库存为 0 时拒绝借阅）、还书接口（状态流转、重复还书报错、恢复库存）以及逾期标记逻辑与对应 REST 接口。（涉及核心代码文件 app/main.py）",
+        "required_tags": [
+          "python",
+          "coding",
+          "algorithm"
+        ],
+        "aux_tags": [
+          "debug",
+          "api"
+        ],
+        "preferred_role": "CoderAgent",
+        "depends_on": [
+          "node_design_api_db",
+          "node_impl_models_db"
+        ],
+        "extra_constraints": "借完拒绝与重复还书必须返回明确错误响应；状态流转需与设计文档一致。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_test_api",
+        "title": "接口边界测试与验收验证",
+        "goal_description": "使用 FastAPI TestClient 编写并运行 pytest 测试，覆盖图书 CRUD、副本扣减、借完拒绝、重复还书报错、逾期标记等边界场景，输出客观验收结论与缺陷定位。（涉及核心代码文件 app/main.py）",
+        "required_tags": [
+          "testing",
+          "edge-case",
+          "debug"
+        ],
+        "aux_tags": [
+          "python"
+        ],
+        "preferred_role": "TesterAgent",
+        "depends_on": [
+          "node_impl_book_crud",
+          "node_impl_borrow_return"
+        ],
+        "extra_constraints": "测试需在沙箱内可离线运行，使用 SQLite 内存或临时文件。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_review_docs",
+        "title": "代码安全审查与工程文档汇总",
+        "goal_description": "审查实现代码的硬编码密钥、SQL 注入等安全规范问题，核对接口与设计一致性，撰写工程 README 报告，说明运行方式、接口清单与验收结论。",
+        "required_tags": [
+          "review",
+          "security",
+          "markdown"
+        ],
+        "aux_tags": [
+          "python"
+        ],
+        "preferred_role": "DocReviewerAgent",
+        "depends_on": [
+          "node_test_api"
+        ],
+        "extra_constraints": "文档需明确 app/main.py 入口与 app 对象暴露方式。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      }
+    ]
+  }
+}

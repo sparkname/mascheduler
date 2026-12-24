@@ -13,7 +13,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace as dc_replace
 from datetime import datetime
 from typing import Any
 
@@ -241,6 +241,8 @@ class SchedulerEngine:
                     job_row.started_at = job_row.started_at or now
                     job_row.status = JobStatus.RUNNING.value
                 for n in dag.nodes:
+                    if cfg.get("max_retries_override") is not None:
+                        n.max_retries = int(cfg["max_retries_override"])
                     n.status = NodeStatus.PENDING
                     n.context_version = max(1, n.context_version)
                     await upsert_node_state(db, task_id, n, commit=False)
@@ -357,7 +359,7 @@ class SchedulerEngine:
                     pass
         except asyncio.CancelledError:
             raise
-        except Exception as exc:
+        except (Exception, SystemExit) as exc:
             logger.exception("Unhandled error in job loop %s: %s", task_id, exc)
             async with self.session_factory() as db:
                 job_row = await db.get(Job, task_id)
@@ -464,7 +466,7 @@ class SchedulerEngine:
 
     async def _try_dispatch(self, task_id: str, rt: JobRuntime, node: TaskNode) -> bool:
         assert rt.allocator is not None
-        pool = [c for c in self._pool_template]
+        pool = [dc_replace(a) for a in self._pool_template]
         allow_aux = rt.aux_overrides.get(node.node_id, False)
         exclude: set[str] = set()
         if node.node_id in rt.exclude_once:
@@ -683,7 +685,7 @@ class SchedulerEngine:
             )
         except asyncio.CancelledError:
             raise
-        except Exception as exc:
+        except (Exception, SystemExit) as exc:
             logger.exception("Unexpected error executing node %s/%s: %s", task_id, node_id, exc)
             await self._handle_failure(
                 task_id, rt, node_id, FailureKind.UNKNOWN,
@@ -691,6 +693,7 @@ class SchedulerEngine:
             )
         finally:
             await self.watchdog.release_and_untrack(agent.agent_id, token)
+            await self._publish_agent_metrics_throttled(task_id, rt)
             rt.wake_event.set()
 
     async def _publish_agent_metrics_throttled(self, task_id: str, rt: JobRuntime) -> None:
@@ -716,6 +719,8 @@ class SchedulerEngine:
                     "used_slots": used_map.get(a.agent_id, 0),
                     "reputation": round(st.reputation, 4),
                     "success_rate": round(st.success_rate, 4),
+                    "success_cnt": st.success_cnt,
+                    "fail_cnt": st.fail_cnt,
                     "current_node_id": current_running.get(a.agent_id),
                 })
             await self.event_bus.publish(task_id, "agent_metrics", {"agents": arr})

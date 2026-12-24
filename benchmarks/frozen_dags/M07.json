@@ -1,0 +1,165 @@
+{
+  "case_id": "M07",
+  "frozen_at": "2026-12-24T13:39:59.995827+08:00",
+  "model": "deepseek-ai/DeepSeek-V4.1-Flash",
+  "source": "Planner",
+  "planner_attempts": 1,
+  "node_count": 5,
+  "dag": {
+    "root_goal": "实现会议室预约冲突检测模块 solution.py（MeetingRoomService 类），提供 add_room(room_id)、book(room_id, user_id, start_ts, end_ts)->booking_id（拒绝同会议室时间段重叠，边界相接不算冲突）、cancel(booking_id)、free_slots(room_id, day_start_ts, day_end_ts)->list[tuple[int,int]] 全天空闲时段查询。",
+    "nodes": [
+      {
+        "node_id": "node_plan_scope",
+        "title": "需求边界与验收要点拆解",
+        "goal_description": "梳理 MeetingRoomService 的四个公开方法语义与边界规则：add_room 幂等/重复处理、book 返回 booking_id 且拒绝同会议室时间段真重叠、边界相接不算冲突、cancel 释放占用、free_slots 返回 day 区间内全天空闲时段列表；明确异常与非法输入（未知 room_id、start_ts>=end_ts、未知 booking_id）的处理约定，输出一份自包含的规格说明供后续设计与编码引用。",
+        "required_tags": [
+          "planning",
+          "decomposition"
+        ],
+        "aux_tags": [
+          "architecture"
+        ],
+        "preferred_role": "PlannerAgent",
+        "depends_on": [],
+        "extra_constraints": "规格需明确半开区间 [start_ts, end_ts) 语义，边界相接（end_ts == 另一 start_ts）判定为不冲突。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_design_api",
+        "title": "类接口与数据结构设计",
+        "goal_description": "基于规格说明设计 MeetingRoomService 的类结构、内部数据结构（房间到预约列表的映射、booking_id 到预约记录的索引、booking_id 生成策略）与各方法签名、返回值类型、异常类型；输出接口文档与模块边界说明，确保所有核心类与函数定义在 solution.py 顶层可直接 import。",
+        "required_tags": [
+          "architecture",
+          "api"
+        ],
+        "aux_tags": [
+          "database"
+        ],
+        "preferred_role": "DesignerAgent",
+        "depends_on": [
+          "node_plan_scope"
+        ],
+        "extra_constraints": "方法签名固定为 add_room(room_id)、book(room_id, user_id, start_ts, end_ts)->booking_id、cancel(booking_id)、free_slots(room_id, day_start_ts, day_end_ts)->list[tuple[int,int]]；兼容 Python 3.11。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_code_core",
+        "title": "MeetingRoomService 核心实现",
+        "goal_description": "在 solution.py 顶层实现 MeetingRoomService 类：add_room 注册会议室、book 校验房间存在与时间合法性并按半开区间判定重叠（边界相接不算冲突）后生成 booking_id 并记录、cancel 按 booking_id 释放占用、free_slots 计算 day 区间内未被占用的空闲时段并合并相邻空闲段。",
+        "required_tags": [
+          "python",
+          "coding",
+          "algorithm"
+        ],
+        "aux_tags": [
+          "debug"
+        ],
+        "preferred_role": "CoderAgent",
+        "depends_on": [
+          "node_design_api"
+        ],
+        "extra_constraints": "所有核心类与函数定义在 solution.py 顶层；不得硬编码测试数据；冲突判定使用半开区间逻辑。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_test_verify",
+        "title": "边界单元测试与验收验证",
+        "goal_description": "编写并运行 pytest 单元测试覆盖：边界相接不算冲突、真重叠被拒绝、取消后同一时段可重新预约成功、free_slots 在无预约/部分占用/全天占满/跨天边界等场景下的输出正确性，以及未知 room_id 与未知 booking_id 的异常行为；给出客观验收结论与缺陷定位。（涉及核心代码文件 solution.py）",
+        "required_tags": [
+          "testing",
+          "edge-case",
+          "debug"
+        ],
+        "aux_tags": [
+          "python"
+        ],
+        "preferred_role": "TesterAgent",
+        "depends_on": [
+          "node_code_core"
+        ],
+        "extra_constraints": "测试需通过 from solution import MeetingRoomService 直接导入验证入口约定。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_review_doc",
+        "title": "代码审查与工程文档汇总",
+        "goal_description": "审查 solution.py 的代码质量与安全规范（无硬编码密钥、无注入风险、异常处理一致），核对接口约定与规格一致性，并撰写 README 说明模块用法、方法语义与边界规则。",
+        "required_tags": [
+          "review",
+          "security",
+          "markdown"
+        ],
+        "aux_tags": [
+          "python"
+        ],
+        "preferred_role": "DocReviewerAgent",
+        "depends_on": [
+          "node_code_core",
+          "node_test_verify"
+        ],
+        "extra_constraints": "文档需明确半开区间与边界相接不冲突的语义说明。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      }
+    ]
+  }
+}

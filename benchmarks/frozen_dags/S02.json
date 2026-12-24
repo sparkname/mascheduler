@@ -1,0 +1,196 @@
+{
+  "case_id": "S02",
+  "frozen_at": "2026-12-24T13:39:43.036268+08:00",
+  "model": "deepseek-ai/DeepSeek-V4.1-Flash",
+  "source": "Planner",
+  "planner_attempts": 1,
+  "node_count": 6,
+  "dag": {
+    "root_goal": "实现容量受限的 LRU 缓存类 LRUCache(capacity)，支持 get(key, default=None)、put(key, value, ttl=None)、delete(key) 与过期 TTL 惰性清理，get/put 均为 O(1) 复杂度（使用 OrderedDict 或双向链表）。",
+    "nodes": [
+      {
+        "node_id": "node_plan_requirements",
+        "title": "需求分析与验收要点拆解",
+        "goal_description": "梳理 LRUCache 的功能与复杂度约束：容量淘汰顺序（最久未使用先淘汰）、访问刷新热度（get/put 命中均刷新为最近使用）、TTL 惰性过期清理（仅在访问时判定过期并移除）、delete 语义与边界情况（capacity<=0、重复 put 更新值、更新 TTL、过期后重新 put）。输出一份自包含的需求与验收要点清单，作为后续设计与测试的依据。",
+        "required_tags": [
+          "planning",
+          "decomposition"
+        ],
+        "aux_tags": [
+          "architecture"
+        ],
+        "preferred_role": "PlannerAgent",
+        "depends_on": [],
+        "extra_constraints": "不编写具体测试代码，只输出要点清单；明确 O(1) 约束的实现手段（OrderedDict 或双向链表+哈希表）。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_design_api",
+        "title": "LRUCache 类接口与数据结构设计",
+        "goal_description": "设计 solution.py 顶层 LRUCache 类的公开接口与内部数据结构：__init__(capacity)、get(key, default=None)、put(key, value, ttl=None)、delete(key)；明确各方法返回值约定（命中返回 value，未命中或已过期返回 default；delete 返回是否删除成功）、TTL 存储方式（绝对过期时间戳，使用 time.monotonic）、惰性清理时机、容量淘汰与访问刷新热度的具体步骤，并给出 OrderedDict 与双向链表两种实现方案的取舍说明。",
+        "required_tags": [
+          "architecture",
+          "api"
+        ],
+        "aux_tags": [
+          "algorithm"
+        ],
+        "preferred_role": "DesignerAgent",
+        "depends_on": [
+          "node_plan_requirements"
+        ],
+        "extra_constraints": "接口签名必须与需求完全一致；所有类与函数定义在 solution.py 顶层，便于 from solution import LRUCache；说明每个方法的平均时间复杂度为 O(1)。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_impl_lru_core",
+        "title": "LRUCache 核心实现编码",
+        "goal_description": "在 solution.py 顶层实现 LRUCache 类：基于 OrderedDict（或自实现双向链表+哈希表）实现容量受限 LRU 淘汰、get/put 访问刷新热度、delete 删除，保证 get/put/delete 平均 O(1)。包含容量边界处理（capacity<=0 时不缓存任何条目）与 put 更新已存在 key 时刷新值与热度。",
+        "required_tags": [
+          "python",
+          "coding",
+          "algorithm"
+        ],
+        "aux_tags": [
+          "debug"
+        ],
+        "preferred_role": "CoderAgent",
+        "depends_on": [
+          "node_design_api"
+        ],
+        "extra_constraints": "仅使用 Python 标准库；文件名为 solution.py；类定义在模块顶层；不引入全局可变状态；代码含必要注释说明 O(1) 依据。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_impl_ttl",
+        "title": "TTL 惰性过期清理实现",
+        "goal_description": "在 solution.py 的 LRUCache 中实现 ttl 参数支持与惰性过期清理：put 时记录绝对过期时间（ttl 为 None 表示永不过期，ttl<=0 视为立即过期），get 命中前先判定是否过期，过期则移除该条目并返回 default；delete 与容量淘汰路径需正确处理带 TTL 的条目；过期条目不应占用有效容量导致误淘汰未过期条目。",
+        "required_tags": [
+          "python",
+          "coding",
+          "algorithm"
+        ],
+        "aux_tags": [
+          "edge-case"
+        ],
+        "preferred_role": "CoderAgent",
+        "depends_on": [
+          "node_impl_lru_core"
+        ],
+        "extra_constraints": "使用 time.monotonic 计算过期时间，避免系统时钟回拨影响；惰性清理不引入额外后台线程；保持 get/put 平均 O(1)。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_test_lru",
+        "title": "LRU 与 TTL 边界单元测试与验证",
+        "goal_description": "编写并运行 pytest 单元测试，覆盖：容量淘汰顺序（超出容量淘汰最久未使用项）、访问刷新热度（get/put 命中后淘汰顺序变化）、TTL 惰性过期（过期后 get 返回 default、过期条目被清理、重新 put 生效）、delete 语义、capacity<=0 与 capacity=1 边界、put 更新已存在 key、default 参数返回。在沙箱运行 pytest 并给出客观验收结论与缺陷定位。（涉及核心代码文件 solution.py）",
+        "required_tags": [
+          "testing",
+          "edge-case",
+          "debug"
+        ],
+        "aux_tags": [
+          "python"
+        ],
+        "preferred_role": "TesterAgent",
+        "depends_on": [
+          "node_impl_lru_core",
+          "node_impl_ttl"
+        ],
+        "extra_constraints": "测试通过 from solution import LRUCache 导入；TTL 测试使用可控时间（monkeypatch time.monotonic 或短 sleep）避免不稳定；输出 pytest 运行结果与失败用例定位。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_review_docs",
+        "title": "代码审查与工程文档汇总",
+        "goal_description": "审查 solution.py 的实现质量与安全规范（无硬编码密钥、无危险动态执行、异常处理合理、复杂度声明与实现一致），核对接口签名与需求一致，并撰写 README 说明：类接口说明、复杂度分析、TTL 惰性清理语义、测试运行方式与验收结论汇总。",
+        "required_tags": [
+          "review",
+          "security",
+          "markdown"
+        ],
+        "aux_tags": [
+          "python"
+        ],
+        "preferred_role": "DocReviewerAgent",
+        "depends_on": [
+          "node_test_lru"
+        ],
+        "extra_constraints": "文档使用 Markdown；如发现缺陷需在报告中明确列出并给出修复建议；不修改接口签名。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      }
+    ]
+  }
+}

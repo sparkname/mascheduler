@@ -1,0 +1,165 @@
+{
+  "case_id": "M02",
+  "frozen_at": "2026-12-24T13:39:50.676877+08:00",
+  "model": "deepseek-ai/DeepSeek-V4.1-Flash",
+  "source": "Planner",
+  "planner_attempts": 1,
+  "node_count": 5,
+  "dag": {
+    "root_goal": "实现商品与订单管理的纯逻辑事务模块 solution.py（内置 SQLite 存储类 OrderService(db_path=':memory:')），提供 create_product(name, price, stock)、place_order(user_id, product_id, qty)->order_id（原子扣减库存、防超卖）、cancel_order(order_id)（回补库存）与 get_stock(product_id)。",
+    "nodes": [
+      {
+        "node_id": "node_plan_scope",
+        "title": "需求拆解与验收边界规划",
+        "goal_description": "梳理 OrderService 的公开接口契约（create_product(name, price, stock)、place_order(user_id, product_id, qty)->order_id、cancel_order(order_id)、get_stock(product_id)），明确事务原子性、防超卖、取消回补、金额小计等验收要点，输出模块边界与任务依赖说明。",
+        "required_tags": [
+          "planning",
+          "decomposition"
+        ],
+        "aux_tags": [
+          "architecture"
+        ],
+        "preferred_role": "PlannerAgent",
+        "depends_on": [],
+        "extra_constraints": "产物入口固定为 solution.py，核心类与函数定义在 solution.py 顶层，支持 from solution import OrderService。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_design_schema_api",
+        "title": "数据库表结构与接口设计",
+        "goal_description": "设计 SQLite 表结构（products、orders 及必要字段如 id、name、price、stock、user_id、product_id、qty、total_amount、status），输出建表 SQL DDL 与 OrderService 各方法签名、参数校验规则、异常类型及事务边界说明。",
+        "required_tags": [
+          "database",
+          "api"
+        ],
+        "aux_tags": [
+          "architecture"
+        ],
+        "preferred_role": "DesignerAgent",
+        "depends_on": [
+          "node_plan_scope"
+        ],
+        "extra_constraints": "金额使用整数分或 Decimal 避免浮点误差；库存字段需支持原子条件更新；db_path 默认 ':memory:'。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_code_core",
+        "title": "OrderService 核心实现",
+        "goal_description": "在 solution.py 顶层实现 OrderService 类及 create_product、place_order、cancel_order、get_stock 方法，使用 SQLite 事务与条件更新（如 UPDATE products SET stock = stock - ? WHERE id = ? AND stock >= ?）实现原子扣减库存与防超卖，取消订单时回补库存并更新订单状态，计算并保存订单金额小计。",
+        "required_tags": [
+          "python",
+          "coding"
+        ],
+        "aux_tags": [
+          "algorithm",
+          "database"
+        ],
+        "preferred_role": "CoderAgent",
+        "depends_on": [
+          "node_design_schema_api"
+        ],
+        "extra_constraints": "所有核心类与函数定义在 solution.py 顶层；不得硬编码密钥；需处理非法 qty、不存在商品或订单等异常场景。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_test_verify",
+        "title": "边界与并发场景测试验证",
+        "goal_description": "编写并运行 pytest 测试，覆盖连续下单库存不为负、并发下单防超卖、取消订单库存回补、金额小计正确、非法参数与重复取消等边界场景，输出客观验收结论与缺陷定位。（涉及核心代码文件 solution.py）",
+        "required_tags": [
+          "testing",
+          "edge-case"
+        ],
+        "aux_tags": [
+          "debug",
+          "python"
+        ],
+        "preferred_role": "TesterAgent",
+        "depends_on": [
+          "node_code_core"
+        ],
+        "extra_constraints": "测试需可直接导入 solution.py 中的 OrderService；并发测试可使用多线程验证库存不为负。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_review_doc",
+        "title": "代码审查与工程文档汇总",
+        "goal_description": "审查 solution.py 的事务原子性、SQL 注入风险、异常处理与接口一致性，撰写 README 说明模块用法、表结构、事务语义与测试结论。",
+        "required_tags": [
+          "review",
+          "security"
+        ],
+        "aux_tags": [
+          "markdown",
+          "python"
+        ],
+        "preferred_role": "DocReviewerAgent",
+        "depends_on": [
+          "node_code_core",
+          "node_test_verify"
+        ],
+        "extra_constraints": "审查需确认无硬编码密钥、SQL 使用参数化查询、取消订单不可重复回补库存。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      }
+    ]
+  }
+}

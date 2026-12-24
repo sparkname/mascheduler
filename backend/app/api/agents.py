@@ -30,7 +30,25 @@ async def list_agents(request: Request) -> list[dict[str, Any]]:
             .scalars()
             .all()
         )
-    current_map = {r.assigned_agent_id: r.node_id for r in rows if r.assigned_agent_id}
+    # Only nodes with a live in-memory running coroutine in THIS engine process count as executing
+    live_running_keys: set[tuple[str, str]] = set()
+    for tid, rt in getattr(engine, "runtimes", {}).items():
+        for nid, t in (rt.running_tasks or {}).items():
+            if t is not None and not t.done():
+                live_running_keys.add((tid, nid))
+
+    current_map: dict[str, str] = {}
+    for r in rows:
+        if r.assigned_agent_id and (r.job_id, r.node_id) in live_running_keys:
+            # Prefer most recently updated if multiple slots share an instance
+            current_map.setdefault(r.assigned_agent_id, r.node_id)
+    # Also reflect cooperative-cancellation pending / newly scheduled tasks tracked via engine runtime node objects
+    for rt in getattr(engine, "runtimes", {}).values():
+        for n in getattr(rt, "nodes", {}).values():
+            if getattr(n, "status", None) == NodeStatus.RUNNING and getattr(n, "assigned_agent_id", None):
+                aid = n.assigned_agent_id
+                if aid not in current_map and n.node_id in getattr(rt, "running_tasks", {}):
+                    current_map[aid] = n.node_id
 
     out: list[dict[str, Any]] = []
     for aid, spec in specs:
