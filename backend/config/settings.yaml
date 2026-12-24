@@ -1,0 +1,34 @@
+# 全局默认可调参数（对应方案 §1.5 速查表，启动时支持环境变量覆盖）
+w_cap: 0.40
+w_rep: 0.25
+w_load: 0.25
+w_sem: 0.10
+
+theta_cap: 0.60
+theta_critic: 0.70
+max_retries: 3
+
+rep_init: 0.80
+ewma_alpha: 0.20
+
+agent_slots: 2
+slot_lease_sec: 180
+
+http_retry_times: 3
+
+cache_enabled: true
+auto_hitl: true
+inject_failure: false
+
+# 正式批测固定推理温度（思考模式开启时忽略）
+temperature: 0.2
+
+# 单次批次最大花费熔断线（人民币元）
+max_batch_cost_yuan: 120
+
+# LLM 全局并发闸门（最多同时在途的云端请求数）
+llm_max_concurrency: 20
+
+# Embedding 缓存 TTL（7 天）与 LLM 结果缓存 TTL（24 小时）
+emb_cache_ttl_sec: 604800
+llm_cache_ttl_sec: 86400

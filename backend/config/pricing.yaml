@@ -1,0 +1,35 @@
+# 云端模型人民币刊例价（单位：元 / 百万 tokens）
+# 核对日期：2026-12-24（DeepSeek 官方价格页；后续调价只需改这里）
+updated_at: "2026-12-24"
+currency: CNY
+
+# 高峰时段：北京时间周一至周五（不含法定节假日）9:00-12:00、14:00-18:00；其余为空闲时段（半价）
+peak_windows:
+  weekdays: [0, 1, 2, 3, 4]   # 0 = 周一
+  hours: [[9, 12], [14, 18]]
+
+models:
+  deepseek-flash:
+    off_peak:
+      input_cache_hit: 0.02
+      input_cache_miss: 1.00
+      output: 4.00
+    peak:
+      input_cache_hit: 0.04
+      input_cache_miss: 2.00
+      output: 8.00
+  deepseek-v4-pro:
+    off_peak:
+      input_cache_hit: 0.15
+      input_cache_miss: 4.50
+      output: 13.50
+    peak:
+      input_cache_hit: 0.30
+      input_cache_miss: 9.00
+      output: 27.00
+  # 硅基流动轻量备用模型（按 SiliconFlow 模型页实时价调整；此处为常见刊例参考价）
+  Qwen/Qwen2.5-7B-Instruct:
+    flat:
+      input_cache_hit: 0.70
+      input_cache_miss: 0.70
+      output: 0.70
