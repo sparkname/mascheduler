@@ -14,6 +14,13 @@ PROJECT_ROOT = BACKEND_DIR.parent
 SETTINGS_YAML_PATH = BACKEND_DIR / "config" / "settings.yaml"
 PRICING_YAML_PATH = BACKEND_DIR / "config" / "pricing.yaml"
 
+# AMD Token Lab chat models verified via GET /v1/models (2026-12-24); decision-only endpoints excluded.
+TOKENLAB_CHAT_MODELS = frozenset({
+    "DeepSeek-V4.1-Flash", "DeepSeek-V4-Flash", "Qwen4-35B-A3B", "Qwen3.8-27B",
+    "Gemma-4-31B-IT", "MiniCPM5-2B", "MiniCPM-V-4.7-1B", "MiniCPM-V-4.7-35B-A3B",
+    "GLM-5.3-Flash", "Muse-Glimmer-1.5-30B", "Patram1.5-7B",
+})
+
 
 class AppSettings(BaseSettings):
     """Typed application settings.
@@ -40,6 +47,11 @@ class AppSettings(BaseSettings):
     siliconflow_base_url: str = "https://api.siliconflow.cn/v1"
     embedding_model: str = "BAAI/bge-m3"
     model_light: str = "Qwen/Qwen2.5-7B-Instruct"
+
+    # AMD Token Lab (OpenAI-compatible chat endpoint; tl- key, no /v1/embeddings)
+    tokenlab_api_key: str = ""
+    tokenlab_base_url: str = "https://api.tokenlab.amd.com/v1"
+    embedding_local_fallback: bool = True
 
     # --- Storage ---
     database_url: str = "mysql+aiomysql://root:dev123456@127.0.0.1:3307/mscheduler"
@@ -94,8 +106,15 @@ class AppSettings(BaseSettings):
         return bool(k) and not k.startswith("sk-your-")
 
     @property
+    def has_tokenlab_key(self) -> bool:
+        k = (self.tokenlab_api_key or "").strip()
+        return bool(k) and not k.startswith("tl-your-")
+
+    @property
     def main_chat_key_ready(self) -> bool:
-        """主推理通道 Key 是否就绪：模型名含 '/' 走硅基流动，否则走 DeepSeek 官方。"""
+        """主推理通道 Key 是否就绪：Token Lab 模型优先，否则含 '/' 走硅基流动，其余走 DeepSeek 官方。"""
+        if self.has_tokenlab_key and self.model_main in TOKENLAB_CHAT_MODELS:
+            return True
         if "/" in self.model_main:
             return self.has_siliconflow_key
         return self.has_deepseek_key

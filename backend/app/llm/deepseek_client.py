@@ -30,7 +30,7 @@ from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_attempt, wait_exponential_jitter
 
-from app.core.config import AppSettings, get_settings
+from app.core.config import TOKENLAB_CHAT_MODELS, AppSettings, get_settings
 from app.core.exceptions import ConfigurationError
 from app.db.crud import save_execution_log
 from app.llm import json_repair
@@ -67,6 +67,7 @@ class LLMClient:
         *,
         deepseek_client: AsyncOpenAI | None = None,
         siliconflow_client: AsyncOpenAI | None = None,
+        tokenlab_client: AsyncOpenAI | None = None,
         session_factory: async_sessionmaker[AsyncSession] | None = None,
         pricing: RateCostCalculator | None = None,
         retry_initial_sec: float = 1.0,
@@ -77,6 +78,7 @@ class LLMClient:
         self.settings = settings or get_settings()
         self._deepseek_client = deepseek_client
         self._siliconflow_client = siliconflow_client
+        self._tokenlab_client = tokenlab_client
         self.session_factory = session_factory
         self.pricing = pricing or RateCostCalculator()
         self.retry_initial_sec = retry_initial_sec
@@ -114,6 +116,20 @@ class LLMClient:
             )
         return self._siliconflow_client
 
+    def _tl(self) -> AsyncOpenAI:
+        if self._tokenlab_client is None:
+            if not self.settings.has_tokenlab_key:
+                raise ConfigurationError(
+                    "TOKENLAB_API_KEY 未配置（或为占位符），请在 mascheduler/.env 中填写真实 Key"
+                )
+            self._tokenlab_client = AsyncOpenAI(
+                api_key=self.settings.tokenlab_api_key,
+                base_url=self.settings.tokenlab_base_url,
+                timeout=120.0,
+                max_retries=0,
+            )
+        return self._tokenlab_client
+
     def model_for(self, tier: str = "main") -> str:
         return {
             "main": self.settings.model_main,
@@ -122,8 +138,11 @@ class LLMClient:
         }.get(tier, self.settings.model_main)
 
     def _provider_for(self, model: str, tier: str) -> str:
+        # AMD Token Lab 模型（tl- Key）优先；
         # 厂商前缀模型 ID（含 '/'，如 deepseek-ai/DeepSeek-V4.1-Flash、Qwen/...）走硅基流动通道；
         # 官方短模型名（如 deepseek-flash、deepseek-v4-pro）走 DeepSeek 官方通道。
+        if self.settings.has_tokenlab_key and model in TOKENLAB_CHAT_MODELS:
+            return "tokenlab"
         if tier == "light" or model == self.settings.model_light or "/" in model:
             return "siliconflow"
         return "deepseek"
@@ -171,7 +190,16 @@ class LLMClient:
         # DeepSeek 系模型（无论 DeepSeek 官方还是硅基流动托管的 deepseek-ai/*）均兼容
         # extra_body={"thinking": {"type": ...}}（硅基流动实测 reasoning_tokens=0 生效）；
         # 思考开启时忽略 temperature，关闭时显式传 temperature 保证可复现（§2.4）。
-        if "deepseek" in model.lower():
+        if provider == "tokenlab":
+            # Token Lab 不接受 DeepSeek 官方的 extra_body.thinking 字段；
+            # 用 reasoning_effort 实现 L2 攻坚升级，常规节点仍显式 temperature=0.2。
+            if thinking and "deepseek" in model.lower():
+                kwargs["extra_body"] = {"reasoning_effort": "medium"}
+            else:
+                kwargs["temperature"] = (
+                    temperature if temperature is not None else self.settings.temperature
+                )
+        elif "deepseek" in model.lower():
             kwargs["extra_body"] = {
                 "thinking": {"type": "enabled" if thinking else "disabled"}
             }
@@ -196,7 +224,10 @@ class LLMClient:
         provider: str,
         timeout_sec: float,
     ) -> LLMResult:
-        client = self._ds() if provider == "deepseek" else self._sf()
+        client = (
+            self._tl() if provider == "tokenlab"
+            else (self._ds() if provider == "deepseek" else self._sf())
+        )
         model = kwargs["model"]
         t0 = time.perf_counter()
         async with self._semaphore:
@@ -230,10 +261,16 @@ class LLMClient:
 
         usage = self._parse_usage(resp)
         cost = self.pricing.calc_cost(model, usage)
+        if provider == "tokenlab":
+            # Token Lab 在 usage.cost 中直接返回消耗的免费额度点数（非人民币）；
+            # 统一写入 cost_yuan 字段仅用于预算账本与成本遥测口径一致。
+            points = getattr(getattr(resp, "usage", None), "cost", None)
+            if points is not None:
+                cost = round(float(points), 8)
         thinking = False
         extra = kwargs.get("extra_body") or {}
         if isinstance(extra, dict):
-            thinking = extra.get("thinking", {}).get("type") == "enabled"
+            thinking = extra.get("thinking", {}).get("type") == "enabled" or extra.get("reasoning_effort") is not None
 
         return LLMResult(
             content=content,

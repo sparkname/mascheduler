@@ -60,7 +60,7 @@ from app.agents.fault import set_fault  # noqa: E402
 from app.benchmark.catalog import CASES, get_case  # noqa: E402
 from app.benchmark.frozen import load_frozen_dag_spec_dict  # noqa: E402
 from app.benchmark.service import ABLATION_SPECS  # noqa: E402
-from app.core.config import AppSettings, get_settings  # noqa: E402
+from app.core.config import TOKENLAB_CHAT_MODELS, AppSettings, get_settings  # noqa: E402
 from app.db.crud import create_job  # noqa: E402
 from app.db.models import AgentReputationRow, BenchmarkRun, Job, TaskNodeRow  # noqa: E402
 from app.db.node_repo import row_to_node, upsert_node_state  # noqa: E402
@@ -327,27 +327,39 @@ def filter_pending_specs(
 
 
 def classify_balance_probe(status_code: int, body: str) -> str | None:
-    """Return 'api_balance_402' when the upstream gateway rejected the call for insufficient balance."""
+    """Classify fatal upstream gateway failures before they produce fake 0-score rows."""
     low = (body or "").lower()
     if status_code == 402 or ("402" in low and "insufficient" in low) or "balance is insufficient" in low:
         return "api_balance_402"
+    if status_code == 401 and ("invalid" in low or "authentication" in low):
+        return "api_auth_401"
     return None
 
 
 async def probe_api_balance(settings: AppSettings) -> str | None:
-    """Tiny free-embedding probe; aborts unattended batches before 402 produces fake 0-score rows."""
-    if not settings.has_siliconflow_key:
+    """Tiny free probe against the ACTIVE chat gateway; aborts before 402/401 poisons CSV."""
+    if settings.has_tokenlab_key and settings.model_main in TOKENLAB_CHAT_MODELS:
+        url = settings.tokenlab_base_url.rstrip("/") + "/models"
+        key = settings.tokenlab_api_key
+        method = "get"
+        payload = None
+    elif settings.has_siliconflow_key:
+        url = settings.siliconflow_base_url.rstrip("/") + "/embeddings"
+        key = settings.siliconflow_api_key
+        method = "post"
+        payload = {"model": "BAAI/bge-m3", "input": "ping"}
+    else:
         return None
-    url = settings.siliconflow_base_url.rstrip("/") + "/embeddings"
     try:
         async with httpx.AsyncClient(timeout=15.0) as client:
-            r = await client.post(
-                url,
-                headers={
-                    "Authorization": f"Bearer {settings.siliconflow_api_key}",
-                    "Content-Type": "application/json",
-                },
-                json={"model": "BAAI/bge-m3", "input": "ping"},
+            r = (
+                await client.get(url, headers={"Authorization": f"Bearer {key}"})
+                if method == "get"
+                else await client.post(
+                    url,
+                    headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+                    json=payload,
+                )
             )
         return classify_balance_probe(r.status_code, r.text)
     except Exception as exc:
@@ -985,10 +997,11 @@ async def run_unattended(args: argparse.Namespace) -> int:
                     async with sem:
                         if stop_event.is_set():
                             return
-                        if await probe_api_balance(settings) == "api_balance_402":
+                        probe_err = await probe_api_balance(settings)
+                        if probe_err:
                             balance_holder.append(
-                                "SiliconFlow account balance insufficient (HTTP 402) — batch paused before "
-                                "recording fake 0-score rows. Top up the account and re-run the same command to resume."
+                                f"Active chat gateway rejected the key ({probe_err}) — batch paused before "
+                                "recording fake 0-score rows. Check/renew the API key and re-run the same command to resume."
                             )
                             stop_event.set()
                             return

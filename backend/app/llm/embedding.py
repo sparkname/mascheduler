@@ -6,9 +6,10 @@ import hashlib
 import json
 import logging
 import math
+import re
 from typing import Any
 
-from openai import APITimeoutError, APIConnectionError, AsyncOpenAI, RateLimitError
+from openai import APIStatusError, APITimeoutError, APIConnectionError, AsyncOpenAI, RateLimitError
 from redis.asyncio import Redis
 from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_attempt, wait_exponential_jitter
 
@@ -18,6 +19,34 @@ from app.core.exceptions import ConfigurationError
 logger = logging.getLogger(__name__)
 
 EMB_RETRY_EXCEPTIONS = (APITimeoutError, APIConnectionError, RateLimitError)
+LOCAL_EMB_DIM = 256
+
+
+def local_hash_embedding(text: str, dim: int = LOCAL_EMB_DIM) -> list[float]:
+    """Deterministic offline semantic-hash embedding (character n-grams + ASCII words).
+
+    Used only when the external embedding gateway is unavailable (e.g. upstream 402
+    balance insufficient or no /v1/embeddings endpoint). Keeps the Ours w_sem component
+    reproducible and non-degenerate without any external API calls.
+    """
+    vec = [0.0] * dim
+    norm_text = "".join(text.lower().split())
+    tokens: list[str] = []
+    for n in (2, 3, 4):
+        for i in range(max(0, len(norm_text) - n + 1)):
+            tokens.append(norm_text[i:i + n])
+    for word in re.findall(r"[a-z0-9_]+", text.lower()):
+        if len(word) >= 2:
+            tokens.append("w:" + word)
+    for tok in tokens:
+        digest = hashlib.sha256(tok.encode("utf-8")).digest()
+        idx = int.from_bytes(digest[:2], "big") % dim
+        sign = 1.0 if (digest[2] & 1) else -1.0
+        vec[idx] += sign
+    norm = math.sqrt(sum(v * v for v in vec))
+    if norm > 0:
+        vec = [v / norm for v in vec]
+    return vec
 
 
 class EmbeddingClient:
@@ -37,6 +66,7 @@ class EmbeddingClient:
         self.retry_initial_sec = retry_initial_sec
         self.retry_max_sec = retry_max_sec
         self._semaphore = asyncio.Semaphore(max_concurrency)
+        self._local_fallback_logged = False
 
     def _get_client(self) -> AsyncOpenAI:
         if self._client is None:
@@ -68,21 +98,30 @@ class EmbeddingClient:
             except Exception as exc:
                 logger.warning("Embedding Redis cache read failed, fallback to API: %s", exc)
 
-        client = self._get_client()
-        async with self._semaphore:
-            async for attempt in AsyncRetrying(
-                stop=stop_after_attempt(self.settings.http_retry_times),
-                wait=wait_exponential_jitter(
-                    multiplier=self.retry_initial_sec, max=self.retry_max_sec
-                ),
-                retry=retry_if_exception_type(EMB_RETRY_EXCEPTIONS),
-                reraise=True,
-            ):
-                with attempt:
-                    resp = await client.embeddings.create(
-                        model=self.settings.embedding_model,
-                        input=[text],
-                    )
+        try:
+            client = self._get_client()
+        except ConfigurationError:
+            return self._fallback_embed(text, key, "no_embedding_key")
+
+        try:
+            async with self._semaphore:
+                async for attempt in AsyncRetrying(
+                    stop=stop_after_attempt(self.settings.http_retry_times),
+                    wait=wait_exponential_jitter(
+                        multiplier=self.retry_initial_sec, max=self.retry_max_sec
+                    ),
+                    retry=retry_if_exception_type(EMB_RETRY_EXCEPTIONS),
+                    reraise=True,
+                ):
+                    with attempt:
+                        resp = await client.embeddings.create(
+                            model=self.settings.embedding_model,
+                            input=[text],
+                        )
+        except APIStatusError as exc:
+            if exc.status_code in (401, 402, 404) and self.settings.embedding_local_fallback:
+                return self._fallback_embed(text, key, f"upstream_{exc.status_code}")
+            raise
         vector: list[float] = list(resp.data[0].embedding)
 
         if self.redis is not None and self.settings.cache_enabled:
@@ -93,6 +132,18 @@ class EmbeddingClient:
             except Exception as exc:
                 logger.warning("Embedding Redis cache write failed: %s", exc)
         return vector
+
+    def _fallback_embed(self, text: str, key: str, reason: str) -> list[float]:
+        if not self.settings.embedding_local_fallback:
+            raise RuntimeError(f"External embedding unavailable: {reason}")
+        if not self._local_fallback_logged:
+            logger.warning(
+                "Embedding gateway unavailable (%s); switching to deterministic local hash "
+                "embeddings (dim=%d) for reproducible w_sem scoring",
+                reason, LOCAL_EMB_DIM,
+            )
+            self._local_fallback_logged = True
+        return local_hash_embedding(text)
 
     async def embed_many(self, texts: list[str]) -> list[list[float]]:
         return [await self.embed(t) for t in texts]
