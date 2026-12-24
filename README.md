@@ -25,10 +25,10 @@
    （`.env` 中 `DATABASE_URL=mysql+aiomysql://root:dev123456@127.0.0.1:3307/mscheduler`）。
    Redis 映射 `6379`。
 
-2. **API Key（支持 DeepSeek 官方 / 硅基流动双通道）**：
-   - 若只使用硅基流动（本项目当前配置）：模型 ID 带 `/`（如 `deepseek-ai/DeepSeek-V4.1-Flash`）会自动路由到 `SILICONFLOW_API_KEY`；对话与 `BAAI/bge-m3` Embedding 共用一把 Key。
-   - 注意：硅基流动在账户余额 ≤ 0 时会拦截所有接口（含免费 bge-m3，返回 402 `balance insufficient`），需先充值少量余额（20~50 元足够开发与 Pilot）。
-   - 若使用 DeepSeek 官方：填入 `DEEPSEEK_API_KEY`，并把 `MODEL_MAIN`/`MODEL_PRO` 设为 `deepseek-flash`/`deepseek-v4-pro`。
+2. **API Key（支持 AMD Token Lab / 硅基流动 / DeepSeek 官方三通道）**：
+   - **当前全量实验主通道：AMD Token Lab**（OpenAI 兼容入口 `https://api.tokenlab.amd.com/v1`，`TOKENLAB_API_KEY=tl-...`），`MODEL_MAIN=DeepSeek-V4-Flash`、`MODEL_PRO=DeepSeek-V4-Flash`、`MODEL_LIGHT=Qwen3.8-27B`。Token Lab 不提供 `/v1/embeddings`，语义分量自动切换确定性本地 256 维哈希 Embedding；其 `usage.cost` 为免费额度点数而非人民币，`cost_yuan` 字段仅用于预算账本记账，论文成本对比以三段 Token 消耗为准。
+   - 硅基流动：模型 ID 带 `/`（如 `deepseek-ai/DeepSeek-V3.2`）自动路由到 `SILICONFLOW_API_KEY`；余额 ≤ 0 时所有接口（含免费 bge-m3）返回 402 `balance insufficient`，批测探针会提前熔断以避免写入假 0 分。
+   - DeepSeek 官方：填入 `DEEPSEEK_API_KEY`，并把 `MODEL_MAIN`/`MODEL_PRO` 设为对应官方模型 ID。
 
 ## 快速启动（第 1 步）
 
@@ -89,10 +89,12 @@ cd benchmarks
 ../backend/.venv/Scripts/python.exe selfcheck_cases.py
 
 # 2. Pilot 24 次预实验（3 简单 + 3 中等 × B1/B2/B3/Ours × 1），实测成本与耗时
-../backend/.venv/Scripts/python.exe run_all.py --suite pilot --max-cost-yuan 15
+../backend/.venv/Scripts/python.exe run_all.py --suite pilot --max-cost-yuan 120
 
 # 3. 一条命令无人值守跑完全部实验（断点续跑：重跑同一命令自动跳过已完成组合）
-../backend/.venv/Scripts/python.exe run_all.py --suite all
+../backend/.venv/Scripts/python.exe run_all.py --suite all --workers 4
+#   --workers N 启动 N 个隔离工作进程，每个进程独占 6 实例池（独立 Redis 槽位命名空间），
+#   顶层并发仍为 1，保证 makespan/Jain 口径与单机独占执行一致，墙钟吞吐约提升 2~3 倍
 #   中断后 Ctrl+C 会收尾在跑任务并打印续跑命令；预算熔断默认 120 元
 #   仅跑特定套件/用例：--suite ablation --cases S01,M01,C01 --repeat 3 --batch-id my_exp
 
