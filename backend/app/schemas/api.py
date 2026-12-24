@@ -12,6 +12,10 @@ class CreateTaskRequest(BaseModel):
     weights_override: dict[str, float] | None = None
     auto_start: bool = True
     preset_dag_id: str | None = None
+    preset_dag: dict | None = None
+    auto_hitl: bool | None = None
+    cache_enabled: bool | None = None
+    max_concurrency: int | None = None
 
 
 class CreateTaskResponse(BaseModel):

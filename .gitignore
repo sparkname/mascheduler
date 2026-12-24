@@ -21,3 +21,7 @@ dist/
 workspace/
 benchmarks/results/
 *.log
+
+# Runtime agent artifacts & pytest caches
+workspace/
+.pytest_cache/
