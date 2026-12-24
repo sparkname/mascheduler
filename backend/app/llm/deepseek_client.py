@@ -96,6 +96,7 @@ class LLMClient:
                 api_key=self.settings.deepseek_api_key,
                 base_url=self.settings.deepseek_base_url,
                 timeout=120.0,
+                max_retries=0,  # L0 retries handled solely by our tenacity policy
             )
         return self._deepseek_client
 
@@ -109,6 +110,7 @@ class LLMClient:
                 api_key=self.settings.siliconflow_api_key,
                 base_url=self.settings.siliconflow_base_url,
                 timeout=120.0,
+                max_retries=0,
             )
         return self._siliconflow_client
 
@@ -120,7 +122,9 @@ class LLMClient:
         }.get(tier, self.settings.model_main)
 
     def _provider_for(self, model: str, tier: str) -> str:
-        if tier == "light" or model == self.settings.model_light:
+        # 厂商前缀模型 ID（含 '/'，如 deepseek-ai/DeepSeek-V4.1-Flash、Qwen/...）走硅基流动通道；
+        # 官方短模型名（如 deepseek-flash、deepseek-v4-pro）走 DeepSeek 官方通道。
+        if tier == "light" or model == self.settings.model_light or "/" in model:
             return "siliconflow"
         return "deepseek"
 
@@ -164,8 +168,10 @@ class LLMClient:
             "model": model,
             "messages": messages,
         }
-        if provider == "deepseek":
-            # Critical (§2.4): thinking mode ignores temperature by default -> must disable explicitly
+        # DeepSeek 系模型（无论 DeepSeek 官方还是硅基流动托管的 deepseek-ai/*）均兼容
+        # extra_body={"thinking": {"type": ...}}（硅基流动实测 reasoning_tokens=0 生效）；
+        # 思考开启时忽略 temperature，关闭时显式传 temperature 保证可复现（§2.4）。
+        if "deepseek" in model.lower():
             kwargs["extra_body"] = {
                 "thinking": {"type": "enabled" if thinking else "disabled"}
             }
@@ -174,7 +180,7 @@ class LLMClient:
                     temperature if temperature is not None else self.settings.temperature
                 )
         else:
-            # SiliconFlow Qwen light model: temperature works directly
+            # 非 DeepSeek 轻量模型（如 Qwen）：直接传 temperature
             kwargs["temperature"] = (
                 temperature if temperature is not None else self.settings.temperature
             )

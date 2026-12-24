@@ -55,7 +55,7 @@ async def health(request: Request) -> HealthResponse:
     return HealthResponse(
         mysql=mysql_ok,
         redis=redis_ok,
-        deepseek_key=settings.has_deepseek_key,
+        deepseek_key=settings.main_chat_key_ready,
         siliconflow_key=settings.has_siliconflow_key,
         docker_sandbox=docker_ok,
     )

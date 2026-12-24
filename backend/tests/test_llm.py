@@ -58,14 +58,23 @@ def make_test_settings(**overrides) -> AppSettings:
     base = dict(
         deepseek_api_key="sk-test-deepseek",
         siliconflow_api_key="sk-test-siliconflow",
+        model_main="deepseek-flash",
+        model_pro="deepseek-v4-pro",
+        model_light="Qwen/Qwen2.5-7B-Instruct",
         http_retry_times=3,
         temperature=0.2,
         deepseek_thinking_default=False,
         cache_enabled=True,
     )
     base.update(overrides)
-    # Use env override protection: construct directly with settings values
     return AppSettings(**base)
+
+
+def _skip_on_402(exc: Exception) -> None:
+    from openai import APIStatusError
+
+    if isinstance(exc, APIStatusError) and exc.status_code == 402:
+        pytest.skip(f"云端账户余额不足 (402)，充值后重跑自动真调：{str(exc)[:80]}")
 
 
 # ---------------------------------------------------------------------------
@@ -295,6 +304,7 @@ async def test_db_persists_llm_usage_record_with_tokens():
 
         await llm.chat(
             [{"role": "user", "content": "记录一次 token 调用"}],
+            model="deepseek-flash",
             log_context={"job_id": test_job, "node_id": "node_llm_test", "action": "LLM_TEST"},
         )
 
@@ -323,20 +333,56 @@ async def test_db_persists_llm_usage_record_with_tokens():
 
 @pytest.mark.asyncio
 @pytest.mark.skipif(
-    not get_settings().has_deepseek_key,
-    reason="未配置真实 DEEPSEEK_API_KEY（填入 .env 后自动执行真调验证）",
+    not get_settings().main_chat_key_ready,
+    reason="未配置真实主推理 API Key（填入 .env 后自动执行真调验证）",
 )
 async def test_live_deepseek_chat():
     settings = get_settings()
-    llm = LLMClient(settings)
-    res = await llm.chat(
-        [{"role": "user", "content": "只回复两个字：就绪"}],
-        thinking_enabled=False,
-    )
-    assert res.thinking_enabled is False
-    assert res.content.strip()
-    assert res.token_usage.prompt_tokens > 0
-    assert res.token_usage.completion_tokens > 0
+    engine = create_engine(settings.database_url)
+    session_factory = create_session_factory(engine)
+    test_job = "test_step1_live_chat"
+    try:
+        llm = LLMClient(settings, session_factory=session_factory)
+        async with session_factory() as db:
+            await db.execute(delete(ExecutionLog).where(ExecutionLog.job_id == test_job))
+            await db.commit()
+
+        try:
+            res = await llm.chat(
+                [{"role": "user", "content": "只回复两个字：就绪"}],
+                thinking_enabled=False,
+                log_context={"job_id": test_job, "node_id": "live_chat", "action": "LIVE_CHAT"},
+            )
+        except Exception as exc:
+            _skip_on_402(exc)
+            raise
+        assert res.thinking_enabled is False
+        assert res.content.strip()
+        assert res.token_usage.prompt_tokens > 0
+        assert res.token_usage.completion_tokens > 0
+
+        # 真实计费流水落库校验（含 token 与 cost_yuan）
+        async with session_factory() as db:
+            row = (
+                await db.execute(
+                    select(ExecutionLog).where(ExecutionLog.job_id == test_job)
+                )
+            ).scalars().one()
+        assert row.prompt_tokens == res.token_usage.prompt_tokens
+        assert row.completion_tokens == res.token_usage.completion_tokens
+        assert row.cost_yuan > 0
+
+        # 真调 JSON 模式校验（Planner 依赖的能力）
+        parsed, _ = await llm.chat_json(
+            [{"role": "user", "content": '返回 JSON {"ok": true}，不要多余内容'}],
+            max_repairs=1,
+        )
+        assert parsed.get("ok") is True
+    finally:
+        async with session_factory() as db:
+            await db.execute(delete(ExecutionLog).where(ExecutionLog.job_id == test_job))
+            await db.commit()
+        await engine.dispose()
 
 
 @pytest.mark.asyncio
@@ -351,7 +397,11 @@ async def test_live_siliconflow_embedding_1024_dim():
     redis = create_redis_client(settings.redis_url)
     try:
         emb = EmbeddingClient(settings, redis_client=redis)
-        vec = await emb.embed("多智能体动态任务调度")
+        try:
+            vec = await emb.embed("多智能体动态任务调度")
+        except Exception as exc:
+            _skip_on_402(exc)
+            raise
         assert len(vec) == 1024
     finally:
         await redis.aclose()

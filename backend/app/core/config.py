@@ -93,6 +93,13 @@ class AppSettings(BaseSettings):
         k = (self.siliconflow_api_key or "").strip()
         return bool(k) and not k.startswith("sk-your-")
 
+    @property
+    def main_chat_key_ready(self) -> bool:
+        """主推理通道 Key 是否就绪：模型名含 '/' 走硅基流动，否则走 DeepSeek 官方。"""
+        if "/" in self.model_main:
+            return self.has_siliconflow_key
+        return self.has_deepseek_key
+
 
 @lru_cache
 def get_settings() -> AppSettings:

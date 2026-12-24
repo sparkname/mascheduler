@@ -4,7 +4,7 @@
 
 ## 当前进度
 
-- [x] **第 1 步：基础骨架与云端适配层**（Docker Compose MySQL8/Redis7、FastAPI `/api/health`、SQLAlchemy 5 表 + Alembic、LLMClient 思考开关/L0 重试/计费、EmbeddingClient + Redis 缓存、单测）
+- [x] **第 1 步：基础骨架与云端适配层**（代码与本地验收已完成；云端真调需账户余额 > 0 解除硅基流动 402 限制）
 - [ ] 第 2 步：调度内核与核心算法
 - [ ] 第 3 步：Agent 通信、三级降级与 HITL 闭环
 - [ ] 第 4 步：Vue 3 三合一可视化大屏
@@ -17,9 +17,10 @@
    （`.env` 中 `DATABASE_URL=mysql+aiomysql://root:dev123456@127.0.0.1:3307/mscheduler`）。
    Redis 映射 `6379`。
 
-2. **API Key**：复制 `.env.example` 为 `.env`，填入真实：
-   - `DEEPSEEK_API_KEY`（主推理 `deepseek-flash` / 攻坚 `deepseek-v4-pro`）
-   - `SILICONFLOW_API_KEY`（Embedding `BAAI/bge-m3` + 轻量模型）
+2. **API Key（支持 DeepSeek 官方 / 硅基流动双通道）**：
+   - 若只使用硅基流动（本项目当前配置）：模型 ID 带 `/`（如 `deepseek-ai/DeepSeek-V4.1-Flash`）会自动路由到 `SILICONFLOW_API_KEY`；对话与 `BAAI/bge-m3` Embedding 共用一把 Key。
+   - 注意：硅基流动在账户余额 ≤ 0 时会拦截所有接口（含免费 bge-m3，返回 402 `balance insufficient`），需先充值少量余额（20~50 元足够开发与 Pilot）。
+   - 若使用 DeepSeek 官方：填入 `DEEPSEEK_API_KEY`，并把 `MODEL_MAIN`/`MODEL_PRO` 设为 `deepseek-flash`/`deepseek-v4-pro`。
 
 ## 快速启动（第 1 步）
 

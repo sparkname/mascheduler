@@ -48,6 +48,7 @@ class EmbeddingClient:
                 api_key=self.settings.siliconflow_api_key,
                 base_url=self.settings.siliconflow_base_url,
                 timeout=60.0,
+                max_retries=0,
             )
         return self._client
 

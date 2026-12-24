@@ -23,12 +23,13 @@ class RateCostCalculator:
             {"weekdays": [0, 1, 2, 3, 4], "hours": [[9, 12], [14, 18]]},
         )
 
-    def is_peak(self, at_time: datetime | None = None) -> bool:
+    def is_peak(self, at_time: datetime | None = None, windows: dict[str, Any] | None = None) -> bool:
         now = (at_time or datetime.now(BEIJING_TZ)).astimezone(BEIJING_TZ)
-        if now.weekday() not in self.peak_windows.get("weekdays", [0, 1, 2, 3, 4]):
+        win = windows or self.peak_windows
+        if now.weekday() not in win.get("weekdays", [0, 1, 2, 3, 4]):
             return False
         hour = now.hour
-        return any(start <= hour < end for start, end in self.peak_windows.get("hours", []))
+        return any(start <= hour < end for start, end in win.get("hours", [[9, 12], [14, 18]]))
 
     def calc_cost(
         self,
@@ -47,7 +48,8 @@ class RateCostCalculator:
         if "flat" in spec:
             tier = spec["flat"]
         else:
-            tier = spec["peak" if self.is_peak(at_time) else "off_peak"]
+            peak = self.is_peak(at_time, spec.get("peak_windows"))
+            tier = spec["peak" if peak else "off_peak"]
 
         hit = min(max(0, usage.cached_tokens), max(0, usage.prompt_tokens))
         miss = max(0, usage.prompt_tokens - hit)
