@@ -1,27 +1,27 @@
 {
   "case_id": "S07",
-  "frozen_at": "2026-12-24T13:39:54.284487+08:00",
+  "frozen_at": "2026-12-24T14:45:04.696598+08:00",
   "model": "deepseek-ai/DeepSeek-V4.1-Flash",
   "source": "Planner",
   "planner_attempts": 1,
-  "node_count": 5,
+  "node_count": 4,
   "dag": {
     "root_goal": "实现嵌套 dict/list 与点分隔路径键值对互转模块 solution.py，提供 flatten(obj: dict) -> dict 与 unflatten(flat: dict) -> dict，支持数组下标（如 a.b[0].c 或 a.b.0.c 并约定一致）、空字典与空数组保留。",
     "nodes": [
       {
-        "node_id": "node_spec_design",
-        "title": "路径语法与边界语义设计",
-        "goal_description": "明确点分隔路径的语法规范：数组下标统一采用 a.b[0].c 形式（并说明是否兼容 a.b.0.c 的解析），定义空字典 {} 与空数组 [] 在扁平化结果中的保留方式（如 a.b 对应 {} 或 [] 的占位键值约定），定义特殊键（含点号、方括号、空字符串、数字字符串键、负数/越界下标）的处理策略与错误行为，输出一份自包含的设计说明供编码与测试对齐。",
+        "node_id": "node_design",
+        "title": "接口与路径语义设计",
+        "goal_description": "明确 flatten/unflatten 的函数签名、点分隔路径语法（数组下标统一采用 a.b[0].c 形式，同时说明 a.b.0.c 的兼容或拒绝策略）、空字典与空数组的保留规则、特殊键（含点号、空字符串、数字字符串键）的转义/边界约定，输出接口说明与边界用例清单。",
         "required_tags": [
           "architecture",
-          "decomposition"
+          "api"
         ],
         "aux_tags": [
-          "api"
+          "planning"
         ],
         "preferred_role": "DesignerAgent",
         "depends_on": [],
-        "extra_constraints": "必须给出 flatten 与 unflatten 的精确函数签名、返回值类型与异常约定；路径语法约定必须唯一且自洽，保证双向转换恒等性可判定。",
+        "extra_constraints": "入口固定为 solution.py，函数定义在模块顶层，兼容 Python 3.11；路径语法约定必须唯一且一致。\n【精确接口契约】交付 solution.py，顶层定义函数 flatten(obj: dict) -> dict 与 unflatten(flat: dict) -> dict。路径格式：嵌套 dict 键以英文句点 `.` 连接；list 数组下标使用纯十进制整数段（不带方括号），如 `{\"a\": [{\"b\": 2}]}` -> `{\"a.0.b\": 2}`，即数组索引段为 `\"0\"`, `\"1\"`, ...。\n空容器保留规则：值为空 dict `{}` 时保留映射为 `{路径: {}}`，值为空 list `[]` 时保留映射为 `{路径: []}`（含嵌套内部的空容器）；顶层空 dict 返回 `{}`。unflatten 逆运算：键路径中非首段且全为十进制数字的段视为数组下标（自动补齐中间缺失下标为 None 或不越界填充），其余段为 dict 键；必须满足 unflatten(flatten(obj)) == obj（普通嵌套 dict/list/标量/None/布尔/数字/字符串及嵌套空容器、中文键）。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
@@ -37,9 +37,9 @@
         "hitl_reason": null
       },
       {
-        "node_id": "node_flatten_impl",
-        "title": "flatten 扁平化实现",
-        "goal_description": "在 solution.py 顶层实现 flatten(obj: dict) -> dict，递归遍历嵌套 dict/list，将叶子值映射为点分隔路径键；数组元素使用下标路径（如 a.b[0].c）；空字典与空数组按设计约定在结果中保留占位条目；对含点号等特殊字符的键按设计约定处理。",
+        "node_id": "node_impl",
+        "title": "实现 flatten 与 unflatten",
+        "goal_description": "在 solution.py 中实现 flatten(obj: dict) -> dict 与 unflatten(flat: dict) -> dict，支持嵌套 dict/list、数组下标路径、空字典与空数组保留，并处理特殊键边界；输出完整可导入的 solution.py。",
         "required_tags": [
           "python",
           "coding",
@@ -50,9 +50,9 @@
         ],
         "preferred_role": "CoderAgent",
         "depends_on": [
-          "node_spec_design"
+          "node_design"
         ],
-        "extra_constraints": "函数必须定义在 solution.py 顶层可直接 import；不得引入第三方依赖；不得硬编码测试数据。",
+        "extra_constraints": "所有核心函数定义在 solution.py 顶层，保证 from solution import flatten, unflatten 可直接导入；不得引入第三方依赖。\n【精确接口契约】交付 solution.py，顶层定义函数 flatten(obj: dict) -> dict 与 unflatten(flat: dict) -> dict。路径格式：嵌套 dict 键以英文句点 `.` 连接；list 数组下标使用纯十进制整数段（不带方括号），如 `{\"a\": [{\"b\": 2}]}` -> `{\"a.0.b\": 2}`，即数组索引段为 `\"0\"`, `\"1\"`, ...。\n空容器保留规则：值为空 dict `{}` 时保留映射为 `{路径: {}}`，值为空 list `[]` 时保留映射为 `{路径: []}`（含嵌套内部的空容器）；顶层空 dict 返回 `{}`。unflatten 逆运算：键路径中非首段且全为十进制数字的段视为数组下标（自动补齐中间缺失下标为 None 或不越界填充），其余段为 dict 键；必须满足 unflatten(flatten(obj)) == obj（普通嵌套 dict/list/标量/None/布尔/数字/字符串及嵌套空容器、中文键）。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
@@ -68,40 +68,9 @@
         "hitl_reason": null
       },
       {
-        "node_id": "node_unflatten_impl",
-        "title": "unflatten 还原实现",
-        "goal_description": "在 solution.py 顶层实现 unflatten(flat: dict) -> dict，解析点分隔路径与数组下标段，重建嵌套 dict/list 结构；正确还原空字典与空数组占位条目；对非法路径或冲突路径按设计约定抛出明确异常或给出确定行为。",
-        "required_tags": [
-          "python",
-          "coding",
-          "algorithm"
-        ],
-        "aux_tags": [
-          "debug"
-        ],
-        "preferred_role": "CoderAgent",
-        "depends_on": [
-          "node_spec_design"
-        ],
-        "extra_constraints": "与 flatten 共享同一套路径语法约定，保证 unflatten(flatten(obj)) == obj 对合法输入成立；函数定义在 solution.py 顶层。",
-        "manual_agent_id": null,
-        "model_tier": "main",
-        "max_retries": 3,
-        "retry_count": 0,
-        "timeout_sec": 180,
-        "status": "PENDING",
-        "context_version": 1,
-        "row_version": 1,
-        "assigned_agent_id": null,
-        "critic_score": null,
-        "blocked_by_hitl": false,
-        "output_ref": null,
-        "hitl_reason": null
-      },
-      {
-        "node_id": "node_unit_tests",
-        "title": "边界与恒等性单元测试",
-        "goal_description": "编写 pytest 测试覆盖：双向转换恒等性（随机与手工构造的嵌套 dict/list 组合）、空字典与空数组保留、数组下标路径解析、特殊键边界（含点号键、空字符串键、数字字符串键、深层嵌套、单元素数组、混合 dict/list 嵌套）以及非法路径的错误行为，并在沙箱运行 pytest 给出客观验收结论与缺陷定位。（涉及核心代码文件 solution.py）",
+        "node_id": "node_test",
+        "title": "边界单元测试与验收",
+        "goal_description": "编写并运行 pytest 测试，覆盖双向转换恒等性、空字典/空数组保留、数组下标路径、特殊键（含点号、空字符串、数字字符串键）等边界场景，给出客观验收结论与缺陷定位。",
         "required_tags": [
           "testing",
           "edge-case",
@@ -112,10 +81,9 @@
         ],
         "preferred_role": "TesterAgent",
         "depends_on": [
-          "node_flatten_impl",
-          "node_unflatten_impl"
+          "node_impl"
         ],
-        "extra_constraints": "测试文件独立于 solution.py，通过 from solution import flatten, unflatten 导入；必须实际运行 pytest 并报告通过/失败明细。",
+        "extra_constraints": "测试需直接导入 solution.py 顶层函数；若发现缺陷需明确指出复现输入与期望输出。\n【精确接口契约】交付 solution.py，顶层定义函数 flatten(obj: dict) -> dict 与 unflatten(flat: dict) -> dict。路径格式：嵌套 dict 键以英文句点 `.` 连接；list 数组下标使用纯十进制整数段（不带方括号），如 `{\"a\": [{\"b\": 2}]}` -> `{\"a.0.b\": 2}`，即数组索引段为 `\"0\"`, `\"1\"`, ...。\n空容器保留规则：值为空 dict `{}` 时保留映射为 `{路径: {}}`，值为空 list `[]` 时保留映射为 `{路径: []}`（含嵌套内部的空容器）；顶层空 dict 返回 `{}`。unflatten 逆运算：键路径中非首段且全为十进制数字的段视为数组下标（自动补齐中间缺失下标为 None 或不越界填充），其余段为 dict 键；必须满足 unflatten(flatten(obj)) == obj（普通嵌套 dict/list/标量/None/布尔/数字/字符串及嵌套空容器、中文键）。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
@@ -131,22 +99,22 @@
         "hitl_reason": null
       },
       {
-        "node_id": "node_review_docs",
-        "title": "代码审查与使用文档",
-        "goal_description": "审查 solution.py 的实现质量与安全规范（无硬编码密钥、无危险 eval/exec、递归深度与性能风险提示），核对路径语法与设计说明一致性，撰写 README 说明 flatten/unflatten 的用法、路径约定、空容器保留规则与已知限制。",
+        "node_id": "node_review_doc",
+        "title": "代码审查与工程文档",
+        "goal_description": "审查 solution.py 的健壮性与安全规范（无硬编码密钥、无危险 eval/exec、异常处理合理），核对接口与设计约定一致性，撰写 README 说明用法、路径语法约定与已知边界。",
         "required_tags": [
           "review",
-          "markdown",
-          "security"
+          "security",
+          "markdown"
         ],
         "aux_tags": [
           "python"
         ],
         "preferred_role": "DocReviewerAgent",
         "depends_on": [
-          "node_unit_tests"
+          "node_test"
         ],
-        "extra_constraints": "审查结论需明确指出是否存在未覆盖的边界风险；文档使用 Markdown 格式。",
+        "extra_constraints": "文档需明确数组下标路径约定与空容器保留行为。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,

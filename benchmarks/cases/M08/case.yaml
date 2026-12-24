@@ -1,0 +1,54 @@
+id: M08
+case_id: M08
+title: 停车场计费引擎
+level: medium
+level_label: 中等
+kind: module
+requirement: 实现车辆入场、出场登记与分时段阶梯计费（首小时/后续/封顶/跨夜优惠规则可配置）
+preferred_role_hints:
+- python
+- coding
+- algorithm
+expected_file: solution.py
+expected_signature: solution.py
+contract_prompt: '交付 solution.py，顶层定义类 ParkingBillingEngine，构造函数精确签名：
+
+  ParkingBillingEngine(free_minutes: int = 15, first_hour_rate: float = 10.0, hourly_rate:
+  float = 5.0, daily_cap: float = 50.0, night_start_hour: int = 22, night_end_hour:
+  int = 6, night_discount: float = 1.0)
+
+  方法签名：enter_plate(self, plate: str, ts: float) -> None、exit_plate(self, plate: str,
+  ts: float) -> float。
+
+  计费公式（严格按此计算，保证确定性）：
+
+  1. 停留时长 duration_min = (ts_exit - ts_enter) / 60；若 ts_exit < ts_enter 抛 ValueError；
+
+  2. 若 duration_min <= free_minutes，原始费用 raw = 0.0；否则首小时（前 60 分钟）收费 first_hour_rate，超出
+  60 分钟的部分按向上取整小时计费（math.ceil((duration_min - 60)/60) * hourly_rate），raw = first_hour_rate
+  + extra_hours * hourly_rate；
+
+  3. 24 小时封顶：若停留 <= 24 小时且 raw > daily_cap，则 raw = daily_cap；
+
+  4. 夜间折扣：取入场时刻 UTC 小时 h = (int(ts_enter) // 3600) % 24，若 night_start_hour <= night_end_hour
+  时 h 落在 [night_start_hour, night_end_hour)，或跨午夜（night_start_hour > night_end_hour）时
+  h >= night_start_hour 或 h < night_end_hour，则最终费用 = round(raw * night_discount, 2)；否则为
+  round(raw, 2)；
+
+  5. 规则：未入场或已出场的车牌调用 exit_plate 抛 ValueError；重复入场（未出场）抛 ValueError；成功出场后清除在场记录。'
+score_threshold: 0.85
+score_weights:
+  pytest: 0.5
+  acceptance: 0.3
+  static: 0.2
+success_rule: CaseScore >= 0.85 and PytestPassRate > 0
+test_focus: 密封 pytest（test_case.py）+ 非 pytest 验收点（checks.py）+ AST 静态规则
+acceptance_rules:
+- type: entry_file
+  path: solution.py
+  min_bytes: 200
+- type: schema_tokens
+  tokens:
+  - enter_plate
+  - exit_plate
+  - daily_cap

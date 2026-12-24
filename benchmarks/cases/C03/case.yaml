@@ -1,0 +1,58 @@
+id: C03
+case_id: C03
+title: 进程内消息队列与订阅推送
+level: hard
+level_label: 复杂
+kind: module
+requirement: 实现支持主题（Topic）订阅、消费者组偏移量确认、消息重投（未 ack 超时重发）与死信队列的轻量消息服务
+preferred_role_hints:
+- python
+- coding
+- algorithm
+expected_file: solution.py
+expected_signature: solution.py
+contract_prompt: '交付 solution.py，顶层定义类 MessageBroker(ack_timeout: float = 5.0, max_retries:
+  int = 3)。方法签名与规则：
+
+  - subscribe(topic: str, consumer: str) -> None：订阅者 consumer 订阅主题 topic（幂等）。本服务采用**发布订阅广播模式**：每个订阅者独立接收其订阅之后发布的全部消息，不同订阅者之间的消费与确认进度完全隔离（A
+  消费者 ack 不影响 B 消费者仍能收到该消息）。
+
+  - publish(topic: str, payload: str, now: float | None = None) -> int：向 topic 发布消息（供所有已订阅者消费）返回整数
+  message_id（消息时间戳记为 now，None 用 time.time()）。
+
+  - poll(topic: str, consumer: str, now: float | None = None) -> dict | None：为该消费者拉取下一条可投递消息，返回
+  `{"message_id": int, "payload": str, "delivery_count": int}`，无消息可拉返回 None。
+
+  投递与重投规则（now 参数便于测试）：某订阅者视角的消息状态有 未投递 / 投递中未确认(记录 delivery_count 与 last_delivery_ts)
+  / 已确认(ack) / 已死信：
+
+  1. 未投递过的消息可被 poll 投递，投递后 delivery_count=1、记录 last_delivery_ts=now 并返回（保持 FIFO，优先返回最早的待处理消息）；
+
+  2. 投递中但未 ack 的消息，若 `now - last_delivery_ts >= ack_timeout`（超时未确认）且 `delivery_count
+  < max_retries`：允许重投，`delivery_count += 1` 并返回；若未超时不重投该消息（但队列中若还有更靠后未投递的新消息，可选择返回
+  None 或下一条新消息——建议严格 FIFO 只检查队头未确认消息：队头在投递中未超时则 poll 返回 None；队头转入死信后自动顺延检查下一未确认消息）。
+
+  3. 当某消息已投递次数达到 max_retries 且再次超时仍未 ack：将其移入死信队列（不再正常投递），并在本次 poll 继续尝试返回后续未确认消息，若无则返回
+  None。
+
+  - ack(topic: str, consumer: str, message_id: int) -> bool：确认收到消息。消息存在且属于该消费者已投递未确认集合时标记确认返回
+  True，否则返回 False。
+
+  - get_dlq(topic: str) -> list[dict]：返回 topic 死信队列中的消息列表，每项含 `message_id` 与 `payload`（按进入死信先后排序）。'
+score_threshold: 0.85
+score_weights:
+  pytest: 0.5
+  acceptance: 0.3
+  static: 0.2
+success_rule: CaseScore >= 0.85 and PytestPassRate > 0
+test_focus: 密封 pytest（test_case.py）+ 非 pytest 验收点（checks.py）+ AST 静态规则
+acceptance_rules:
+- type: entry_file
+  path: solution.py
+  min_bytes: 300
+- type: schema_tokens
+  tokens:
+  - subscribe
+  - publish
+  - poll
+  - ack

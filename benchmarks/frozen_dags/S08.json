@@ -1,6 +1,6 @@
 {
   "case_id": "S08",
-  "frozen_at": "2026-12-24T13:39:46.083785+08:00",
+  "frozen_at": "2026-12-24T14:45:04.699891+08:00",
   "model": "deepseek-ai/DeepSeek-V4.1-Flash",
   "source": "Planner",
   "planner_attempts": 1,
@@ -9,9 +9,9 @@
     "root_goal": "实现布隆过滤器模块 solution.py，提供 BloomFilter(capacity: int, error_rate: float = 0.01) 类，内置位数组与多哈希种子（仅用标准库 hashlib 实现双哈希生成多个哈希位），支持 add(item)、might_contain(item) 与 estimated_false_positive_rate()。",
     "nodes": [
       {
-        "node_id": "design_bloom_filter",
+        "node_id": "node_design",
         "title": "布隆过滤器接口与算法设计",
-        "goal_description": "明确 BloomFilter(capacity: int, error_rate: float = 0.01) 的构造参数校验规则、位数组长度 m 与哈希函数个数 k 的计算公式（m = ceil(-n*ln(p)/(ln2)^2)，k = round(m/n*ln2)），定义 add(item)、might_contain(item) 与 estimated_false_positive_rate() 的输入输出语义与边界行为（capacity<=0、error_rate 不在 (0,1) 时抛 ValueError），并约定使用 hashlib 双哈希（如 sha256 取前 16 字节拆分为两个 64 位整数 h1、h2，第 i 个位置为 (h1 + i*h2) % m）生成 k 个位索引。输出设计说明文档。",
+        "goal_description": "明确 BloomFilter 类的公开接口与内部数据结构：构造函数参数校验（capacity 为正整数、error_rate 在 (0,1) 区间）、位数组长度 m 与哈希函数个数 k 的计算公式、基于 hashlib 的双哈希（如 sha256 摘要拆分为两个 64 位整数）生成 k 个位索引的方法、add(item) 与 might_contain(item) 的语义、estimated_false_positive_rate() 的估算公式（基于已插入元素数与位数组占用情况），并给出 solution.py 顶层类与方法的签名约定及边界行为说明。",
         "required_tags": [
           "architecture",
           "algorithm"
@@ -21,7 +21,7 @@
         ],
         "preferred_role": "DesignerAgent",
         "depends_on": [],
-        "extra_constraints": "仅使用 Python 标准库 hashlib，不引入第三方依赖；兼容 Python 3.11；所有类与函数定义在 solution.py 顶层。",
+        "extra_constraints": "仅使用 Python 标准库（hashlib 等），不引入第三方依赖；接口签名必须与需求完全一致；说明需覆盖空过滤器、重复插入、非法参数等边界情况。\n【精确接口契约】交付 solution.py，顶层定义类 BloomFilter(capacity: int, error_rate: float = 0.01)。方法签名：add(self, item) -> None、might_contain(self, item) -> bool、estimated_false_positive_rate(self) -> float。item 支持 str/int 等可转字符串对象（内部统一编码为 utf-8 bytes）。位数组大小 m 与哈希个数 k 根据 capacity n 与 error_rate 按公式计算（k=round(-ln(p)/ln2)，至少为 1），使用 hashlib（如 sha256/md5 摘要切分）双哈希 h_i=(h1+i*h2)%m 生成 k 个独立位下标，位数组用 bytearray 或 list[bool]。已 add 的元素 must might_contain 返回 True（零漏报）；estimated_false_positive_rate 返回当前理论误判率估计 (1 - exp(-k*n_est/m))^k（n_est 为已插入估计元素数，可用插入次数估计），空过滤器返回 0.0，范围在 [0, 1] 内。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
@@ -37,9 +37,9 @@
         "hitl_reason": null
       },
       {
-        "node_id": "implement_bloom_filter",
-        "title": "实现 solution.py 布隆过滤器核心类",
-        "goal_description": "在 solution.py 顶层实现 BloomFilter 类：__init__(capacity, error_rate=0.01) 计算 m 与 k 并初始化位数组（bytearray 或整数位图）与哈希种子；add(item) 将 item 编码为 bytes 后用 hashlib 双哈希生成 k 个位索引并置位；might_contain(item) 检查全部 k 个位是否置位并返回 bool；estimated_false_positive_rate() 基于当前已置位比例估算误判率（(1 - e^(-k*n/m))^k 或 (置位比例)^k）。同时提供模块级 __all__ 与必要注释。",
+        "node_id": "node_impl_bloom",
+        "title": "BloomFilter 核心实现",
+        "goal_description": "在 solution.py 顶层实现 BloomFilter(capacity: int, error_rate: float = 0.01) 类：内置位数组（bytearray 或整数位图）与多哈希种子，使用标准库 hashlib 实现双哈希生成 k 个哈希位；实现 add(item)、might_contain(item) 与 estimated_false_positive_rate() 方法，并完成参数校验与类型处理（支持 str/bytes 等可编码输入）。输出完整可导入的 solution.py。",
         "required_tags": [
           "python",
           "coding",
@@ -50,9 +50,9 @@
         ],
         "preferred_role": "CoderAgent",
         "depends_on": [
-          "design_bloom_filter"
+          "node_design"
         ],
-        "extra_constraints": "仅使用标准库 hashlib；item 支持 str 与 bytes 输入；不得使用随机数导致结果不可复现；类与函数定义在 solution.py 顶层以便 from solution import BloomFilter。",
+        "extra_constraints": "所有核心类与函数定义在 solution.py 顶层，便于 from solution import BloomFilter；仅使用标准库；已加入元素 must_contain 必须零漏报；不得硬编码哈希种子或位数组大小。\n【精确接口契约】交付 solution.py，顶层定义类 BloomFilter(capacity: int, error_rate: float = 0.01)。方法签名：add(self, item) -> None、might_contain(self, item) -> bool、estimated_false_positive_rate(self) -> float。item 支持 str/int 等可转字符串对象（内部统一编码为 utf-8 bytes）。位数组大小 m 与哈希个数 k 根据 capacity n 与 error_rate 按公式计算（k=round(-ln(p)/ln2)，至少为 1），使用 hashlib（如 sha256/md5 摘要切分）双哈希 h_i=(h1+i*h2)%m 生成 k 个独立位下标，位数组用 bytearray 或 list[bool]。已 add 的元素 must might_contain 返回 True（零漏报）；estimated_false_positive_rate 返回当前理论误判率估计 (1 - exp(-k*n_est/m))^k（n_est 为已插入估计元素数，可用插入次数估计），空过滤器返回 0.0，范围在 [0, 1] 内。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
@@ -68,9 +68,9 @@
         "hitl_reason": null
       },
       {
-        "node_id": "test_bloom_filter",
-        "title": "编写并运行布隆过滤器边界测试",
-        "goal_description": "编写 pytest 测试用例验证：已加入元素 might_contain 零漏报；未加入元素误判率低于 error_rate 阈值（含大样本统计验证）；estimated_false_positive_rate() 返回值在 [0,1] 且随元素增加单调不减；capacity/error_rate 非法参数抛 ValueError；空过滤器行为；str 与 bytes 输入一致性。在沙箱运行 pytest 并给出客观验收结论与缺陷定位。（涉及核心代码文件 solution.py）",
+        "node_id": "node_test_bloom",
+        "title": "布隆过滤器单元测试与验收",
+        "goal_description": "编写并运行 pytest 测试验证 solution.py：已加入元素零漏报、未加入元素误判率低于 error_rate 阈值、estimated_false_positive_rate() 返回值合理、重复插入幂等、空过滤器行为、非法参数（capacity<=0、error_rate 越界）抛出异常、不同容量与误判率配置下的行为。给出客观验收结论与缺陷定位。",
         "required_tags": [
           "testing",
           "edge-case",
@@ -81,9 +81,9 @@
         ],
         "preferred_role": "TesterAgent",
         "depends_on": [
-          "implement_bloom_filter"
+          "node_impl_bloom"
         ],
-        "extra_constraints": "测试文件独立于 solution.py，不修改被测实现；统计误判率测试需使用固定随机种子保证可复现。",
+        "extra_constraints": "测试需覆盖零漏报与误判率阈值两个隐藏验收重点方向；测试代码不得修改 solution.py 的公开接口；如发现缺陷需给出可复现的最小用例。\n【精确接口契约】交付 solution.py，顶层定义类 BloomFilter(capacity: int, error_rate: float = 0.01)。方法签名：add(self, item) -> None、might_contain(self, item) -> bool、estimated_false_positive_rate(self) -> float。item 支持 str/int 等可转字符串对象（内部统一编码为 utf-8 bytes）。位数组大小 m 与哈希个数 k 根据 capacity n 与 error_rate 按公式计算（k=round(-ln(p)/ln2)，至少为 1），使用 hashlib（如 sha256/md5 摘要切分）双哈希 h_i=(h1+i*h2)%m 生成 k 个独立位下标，位数组用 bytearray 或 list[bool]。已 add 的元素 must might_contain 返回 True（零漏报）；estimated_false_positive_rate 返回当前理论误判率估计 (1 - exp(-k*n_est/m))^k（n_est 为已插入估计元素数，可用插入次数估计），空过滤器返回 0.0，范围在 [0, 1] 内。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
@@ -99,9 +99,9 @@
         "hitl_reason": null
       },
       {
-        "node_id": "review_and_document",
-        "title": "代码审查与工程文档汇总",
-        "goal_description": "审查 solution.py 的代码质量与安全规范（无硬编码密钥、无危险 eval/exec、参数校验完备、哈希实现符合双哈希约定），核对接口与设计一致，并撰写 README 说明模块用法、参数含义、复杂度与误判率估算公式。",
+        "node_id": "node_review_doc",
+        "title": "代码审查与工程文档",
+        "goal_description": "审查 solution.py 的安全与代码规范（无硬编码密钥、无危险输入处理、标准库使用合规、命名与注释清晰），核对接口与设计约定一致，并撰写工程 README 报告，说明模块用途、接口用法示例、算法原理（双哈希与位数组）、复杂度与已知限制。",
         "required_tags": [
           "review",
           "security",
@@ -112,10 +112,9 @@
         ],
         "preferred_role": "DocReviewerAgent",
         "depends_on": [
-          "implement_bloom_filter",
-          "test_bloom_filter"
+          "node_test_bloom"
         ],
-        "extra_constraints": "审查结论需明确列出发现的问题与修复建议；文档使用 Markdown。",
+        "extra_constraints": "审查结论需明确通过或不通过；文档使用 Markdown，包含 from solution import BloomFilter 的调用示例。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,

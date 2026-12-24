@@ -1,0 +1,41 @@
+id: M09
+case_id: M09
+title: 员工考勤统计系统
+level: medium
+level_label: 中等
+kind: module
+requirement: 实现打卡记录导入、迟到/早退判定（弹性分钟阈值）、月度出勤天数与加班时长汇总
+preferred_role_hints:
+- python
+- coding
+- algorithm
+expected_file: solution.py
+expected_signature: solution.py
+contract_prompt: "交付 solution.py，顶层定义类 AttendanceService(work_start: str = '09:00',\
+  \ work_end: str = '18:00', flex_minutes: int = 15)。为消除时区歧义，本模块所有时间统一按 UTC 计算（datetime.fromtimestamp(ts,\
+  \ tz=timezone.utc)）。方法：\n- add_record(emp_id: str, ts: float) -> None：记录一次打卡时间戳。\n\
+  - summarize_month(emp_id: str, year_month: str) -> dict：year_month 形如 '2026-05'，返回\
+  \ dict 含以下 5 个键（类型一致）：\n  `work_days` (int)、`late_count` (int)、`early_leave_count`\
+  \ (int)、`missing_days` (int)、`overtime_hours` (float，保留 2 位小数)。\n归属日期与判定规则：\n1.\
+  \ 归属上班日期：某次打卡的 UTC 小时 < 6（00:00~05:59 跨零点时段）归属前一自然日（UTC date - 1 天），其余归属当天 UTC date；只统计归属日期落在\
+  \ year_month 内的记录。\n2. 同一员工同一归属日期的多次打卡按时间排序，最早为 first、最晚为 last：当天只有 1 次打卡记为缺卡 missing_days+1（不计入\
+  \ work_days，不判迟到早退）；当天 >=2 次打卡计入 work_days+1。\n3. 迟到（>=2 次打卡时）：first 的 UTC 时间晚于\
+  \ (work_start + flex_minutes 分钟) 则 late_count+1；等于边界不算迟到。\n4. 早退（>=2 次打卡时）：last\
+  \ 的 UTC 时间早于 work_end 则 early_leave_count+1。\n5. 加班时长（>=2 次打卡时）：last 距当天 work_end\
+  \ 的正向小时数累加（若 last 早于 work_end 则为 0），最终累加后 round(..., 2)。"
+score_threshold: 0.85
+score_weights:
+  pytest: 0.5
+  acceptance: 0.3
+  static: 0.2
+success_rule: CaseScore >= 0.85 and PytestPassRate > 0
+test_focus: 密封 pytest（test_case.py）+ 非 pytest 验收点（checks.py）+ AST 静态规则
+acceptance_rules:
+- type: entry_file
+  path: solution.py
+  min_bytes: 250
+- type: schema_tokens
+  tokens:
+  - add_record
+  - summarize_month
+  - overtime_hours

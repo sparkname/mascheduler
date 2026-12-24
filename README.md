@@ -12,7 +12,11 @@
   - HITL 闭环弹窗：失败原因 + 近 3 次重试摘要、修改 Prompt / 附加约束 / 接手 Agent 下拉（Auto 或指定实例）/ 高级项（模型档位、超时上限、强制下游重跑）、影响范围提示条；「仅保存不执行」「恢复执行」防连点与 409 冲突刷新；多挂起队列横幅与非打断通知；关闭弹窗或刷新后队列横幅仍可一键重开。
   - 右侧 Agent 面板：6 实例槽位与信誉、当前执行任务与时长、ECharts 完成量堆叠柱图与信誉折线、最近 20 条实时事件。
   - 底部策略对比控制台（`/` 与 `/benchmark` 均直达）：B1/B2/B3/Ours 多选 + A1~A4 消融预设，30 个基准用例（S01~S10 / M01~M10 / C01~C10）已全部用真实 Planner 预生成并冻结 DAG（`benchmarks/frozen_dags/`），跑批默认 `auto_hitl=false` + `cache_enabled=false`，3 秒轮询，四指标（成功率 / Makespan / 平均 Token / Jain 公平指数）并排柱状图 + 均值/标准差表 + 明细点击回放 + CSV 导出。注：第 4 步用例得分暂用运行时节点通过率代理（`score_mode=runtime_node_pass_proxy`），第 5 步将替换为密封终考 `CaseScore`。
-- [ ] 第 5 步：基准测试与论文实验出图
+- [ ] 第 5 步：基准测试与论文实验出图（代码与自检已完成；Pilot 与全量实验正在按计划执行）
+  - 密封终考：30 个用例的 `case.yaml` / `test_case.py` / `checks.py` / 参考解全部生成，`benchmarks/selfcheck_cases.py` 在断网 Docker 沙箱自检 **30/30 参考解满分 + 30/30 空壳反例全拒**。`contract_prompt` 公开注入 Designer/Coder/Tester，`test_case.py` 绝不进入运行时 Prompt。
+  - `scorer.py`：`CaseScore = 0.50×PytestPassRate + 0.30×AcceptancePassRate + 0.20×StaticRuleScore`，`success = CaseScore≥0.85 且 PytestPassRate>0`；`run_metrics.py` 统计三段不重叠 Token（输入未命中/缓存命中/输出）、真实费用、Coder 双实例忙时 Jain 指数。
+  - `benchmarks/run_all.py`：一条命令无人值守跑完 Pilot/主对比/消融/敏感性/HITL+缓存专项；冻结 DAG、交错执行、CSV+JSONL 双写断点续跑、成本/Token 熔断、Ctrl+C 优雅停止。
+  - `benchmarks/plot_results.py`：从原始 CSV 生成 7 张论文图（dpi=300 PNG + PDF 矢量、英文坐标、指定色板）与 Table 1–4（CSV/Markdown/LaTeX），`--verify` 从 CSV 独立复算校验全部图数据一致。
 
 ## 环境准备说明
 
@@ -76,3 +80,28 @@ npm run type-check
 1. **「一键 HITL 故障演示」**：载入内置 7 节点预设（A→B→D 与 C→E→F 汇合 G），在启动前给 B 注入持续故障并设 `max_retries=1`（`auto_hitl=true`），B 耗尽重试后进入 `WAITING_HUMAN` 琥珀黄强闪并弹出 HITL 窗口；修改目标描述并指定 `CoderAgent-2` 点击「恢复执行」，可观察上游与并行分支零重跑、仅重跑当前节点及下游子图直至最终 `SUCCESS`。
 2. **策略对比控制台「快速演示」**：B1/B2/B3/Ours 四策略在 S01、S02 冻结 DAG 上交错跑批（共 8 个 Job），实时查看四张指标柱状图与汇总表；也可切换全部 30 用例、调整重复次数与 A1~A4 消融预设跑正式实验。
 3. 浏览器自动化端到端验收脚本（需本机已安装 Chrome 与 `playwright`）：`python scripts/verify_step4_dod_browser.py`。
+
+## 第 5 步：基准实验与论文出图
+
+```bash
+# 1. 30 密封用例自检（Docker 断网沙箱，30 正样本 + 30 空壳反样本）
+cd benchmarks
+../backend/.venv/Scripts/python.exe selfcheck_cases.py
+
+# 2. Pilot 24 次预实验（3 简单 + 3 中等 × B1/B2/B3/Ours × 1），实测成本与耗时
+../backend/.venv/Scripts/python.exe run_all.py --suite pilot --max-cost-yuan 15
+
+# 3. 一条命令无人值守跑完全部实验（断点续跑：重跑同一命令自动跳过已完成组合）
+../backend/.venv/Scripts/python.exe run_all.py --suite all
+#   中断后 Ctrl+C 会收尾在跑任务并打印续跑命令；预算熔断默认 120 元
+#   仅跑特定套件/用例：--suite ablation --cases S01,M01,C01 --repeat 3 --batch-id my_exp
+
+# 4. 生成 7 张高清论文图（PNG dpi=300 + PDF 矢量）与 Table 1-4，并复算校验
+../backend/.venv/Scripts/python.exe plot_results.py --verify
+```
+
+结果目录 `benchmarks/results/`：
+- `step5_<suite>.csv` + `.journal.jsonl`：每次运行的全量指标（密封得分、分档、Token 三段、费用、Jain、忙时、Stream 区间）；
+- `step5_<batch>_hitl_summary.csv` / `_hitl_gantt.csv`：HITL 整图重跑 vs 局部断点续传甘特与恢复节省比；
+- `step5_<batch>_cache.csv`：缓存开关冷/热轮次对比；
+- `fig1..fig7_*.png/.pdf`、`table_1..4_*.{csv,md,tex}`、`paper_figures_manifest.json`、`verify_report.json`。

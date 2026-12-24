@@ -1,17 +1,17 @@
 {
   "case_id": "C03",
-  "frozen_at": "2026-12-24T13:40:06.598570+08:00",
+  "frozen_at": "2026-12-24T14:45:04.764118+08:00",
   "model": "deepseek-ai/DeepSeek-V4.1-Flash",
   "source": "Planner",
   "planner_attempts": 1,
-  "node_count": 6,
+  "node_count": 13,
   "dag": {
     "root_goal": "实现进程内消息队列与订阅模块 solution.py（MessageBroker 类）：主题 Topic 订阅 subscribe(topic, group, consumer_id)、publish(topic, payload)->msg_id、poll(group, consumer_id)、ack(msg_id, consumer_id)、未 ack 超时重投（requeue_unacked(timeout_sec)）与超过最大重试次数进死信队列 list_dead_letters()。",
     "nodes": [
       {
-        "node_id": "plan_requirements",
-        "title": "需求拆解与验收要点规划",
-        "goal_description": "梳理 MessageBroker 的核心语义：Topic 订阅 subscribe(topic, group, consumer_id)、publish(topic, payload)->msg_id、poll(group, consumer_id)、ack(msg_id, consumer_id)、requeue_unacked(timeout_sec)、list_dead_letters()；明确多消费者组独立消费、未 ack 超时重投、超过最大重试次数进死信队列的验收要点与边界条件，输出任务边界说明。",
+        "node_id": "req_analysis",
+        "title": "需求分析与语义边界梳理",
+        "goal_description": "梳理 MessageBroker 的核心语义：Topic/Group/Consumer 三层关系、publish 返回 msg_id、poll 的可见性与租约语义、ack 幂等性、requeue_unacked(timeout_sec) 的重投判定、最大重试次数与死信队列 list_dead_letters() 的字段约定；明确多消费者组独立消费互不影响、同组内消息不重复投递给多个消费者、超时重投与超重试进死信等验收要点，输出需求边界清单与术语表。",
         "required_tags": [
           "planning",
           "decomposition"
@@ -21,7 +21,7 @@
         ],
         "preferred_role": "PlannerAgent",
         "depends_on": [],
-        "extra_constraints": "不编写具体测试代码，只输出语义约定与边界清单",
+        "extra_constraints": "只输出需求边界与验收要点清单，不写实现代码；明确所有公开方法签名与返回值类型。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
@@ -37,21 +37,21 @@
         "hitl_reason": null
       },
       {
-        "node_id": "design_api_model",
-        "title": "MessageBroker 接口与内部数据结构设计",
-        "goal_description": "设计 MessageBroker 类的公开方法签名与返回约定（subscribe/publish/poll/ack/requeue_unacked/list_dead_letters），以及内部数据结构：按 topic 与 group 隔离的队列、消息状态（待投递/已投递未确认/已确认/死信）、msg_id 生成规则、重试计数与超时时间戳字段；输出模块边界与接口文档。",
+        "node_id": "api_design",
+        "title": "MessageBroker 接口与状态模型设计",
+        "goal_description": "基于需求边界清单设计 MessageBroker 的公开 API 契约（subscribe/publish/poll/ack/requeue_unacked/list_dead_letters 的参数、返回值、异常与幂等语义），并设计内部数据结构：Topic 注册表、Group 消费位点与待确认集合、消息记录（msg_id、payload、重试次数、投递时间戳、状态）、死信队列结构；输出接口文档与数据结构说明。",
         "required_tags": [
-          "architecture",
-          "api"
+          "api",
+          "architecture"
         ],
         "aux_tags": [
           "database"
         ],
         "preferred_role": "DesignerAgent",
         "depends_on": [
-          "plan_requirements"
+          "req_analysis"
         ],
-        "extra_constraints": "所有核心类与函数定义在 solution.py 顶层，便于 from solution import MessageBroker；字段命名采用 snake_case，兼容 Python 3.11",
+        "extra_constraints": "所有类与函数定义在 solution.py 顶层；时间戳使用可注入的时钟以便测试；字段命名 snake_case，兼容 Python 3.11。\n【精确接口契约】交付 solution.py，顶层定义类 MessageBroker(ack_timeout: float = 5.0, max_retries: int = 3)。方法签名与规则：\n- subscribe(topic: str, consumer: str) -> None：订阅者 consumer 订阅主题 topic（幂等）。本服务采用**发布订阅广播模式**：每个订阅者独立接收其订阅之后发布的全部消息，不同订阅者之间的消费与确认进度完全隔离（A 消费者 ack 不影响 B 消费者仍能收到该消息）。\n- publish(topic: str, payload: str, now: float | None = None) -> int：向 topic 发布消息（供所有已订阅者消费）返回整数 message_id（消息时间戳记为 now，None 用 time.time()）。\n- poll(topic: str, consumer: str, now: float | None = None) -> dict | None：为该消费者拉取下一条可投递消息，返回 `{\"message_id\": int, \"payload\": str, \"delivery_count\": int}`，无消息可拉返回 None。\n投递与重投规则（now 参数便于测试）：某订阅者视角的消息状态有 未投递 / 投递中未确认(记录 delivery_count 与 last_delivery_ts) / 已确认(ack) / 已死信：\n1. 未投递过的消息可被 poll 投递，投递后 delivery_count=1、记录 last_delivery_ts=now 并返回（保持 FIFO，优先返回最早的待处理消息）；\n2. 投递中但未 ack 的消息，若 `now - last_delivery_ts >= ack_timeout`（超时未确认）且 `delivery_count < max_retries`：允许重投，`delivery_count += 1` 并返回；若未超时不重投该消息（但队列中若还有更靠后未投递的新消息，可选择返回 None 或下一条新消息——建议严格 FIFO 只检查队头未确认消息：队头在投递中未超时则 poll 返回 None；队头转入死信后自动顺延检查下一未确认消息）。\n3. 当某消息已投递次数达到 max_retries 且再次超时仍未 ack：将其移入死信队列（不再正常投递），并在本次 poll 继续尝试返回后续未确认消息，若无则返回 None。\n- ack(topic: str, consumer: str, message_id: int) -> bool：确认收到消息。消息存在且属于该消费者已投递未确认集合时标记确认返回 True，否则返回 False。\n- get_dlq(topic: str) -> list[dict]：返回 topic 死信队列中的消息列表，每项含 `message_id` 与 `payload`（按进入死信先后排序）。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
@@ -67,9 +67,9 @@
         "hitl_reason": null
       },
       {
-        "node_id": "code_broker_core",
-        "title": "实现 MessageBroker 核心订阅与发布逻辑",
-        "goal_description": "在 solution.py 顶层实现 MessageBroker 类：subscribe(topic, group, consumer_id) 注册消费者组与消费者；publish(topic, payload) 生成唯一 msg_id 并向该 topic 下所有消费者组投递消息副本；poll(group, consumer_id) 按组独立拉取该消费者可消费的消息并记录投递时间与重试计数。",
+        "node_id": "core_skeleton",
+        "title": "solution.py 骨架与主题订阅发布实现",
+        "goal_description": "在 solution.py 中实现 MessageBroker 类骨架与基础能力：Topic 注册、subscribe(topic, group, consumer_id) 建立消费者组与消费者关系、publish(topic, payload) 生成唯一 msg_id 并将消息写入每个已订阅消费者组的独立队列（保证多消费者组互不影响），提供可注入时钟与内部状态查询辅助方法。输出完整可导入的 solution.py。",
         "required_tags": [
           "python",
           "coding"
@@ -79,9 +79,9 @@
         ],
         "preferred_role": "CoderAgent",
         "depends_on": [
-          "design_api_model"
+          "api_design"
         ],
-        "extra_constraints": "多消费者组之间消费互不影响，每组独立维护消费进度；不引入第三方依赖",
+        "extra_constraints": "必须输出完整 solution.py 文件；不得硬编码密钥；publish 对未订阅主题的行为需与设计文档一致。\n【精确接口契约】交付 solution.py，顶层定义类 MessageBroker(ack_timeout: float = 5.0, max_retries: int = 3)。方法签名与规则：\n- subscribe(topic: str, consumer: str) -> None：订阅者 consumer 订阅主题 topic（幂等）。本服务采用**发布订阅广播模式**：每个订阅者独立接收其订阅之后发布的全部消息，不同订阅者之间的消费与确认进度完全隔离（A 消费者 ack 不影响 B 消费者仍能收到该消息）。\n- publish(topic: str, payload: str, now: float | None = None) -> int：向 topic 发布消息（供所有已订阅者消费）返回整数 message_id（消息时间戳记为 now，None 用 time.time()）。\n- poll(topic: str, consumer: str, now: float | None = None) -> dict | None：为该消费者拉取下一条可投递消息，返回 `{\"message_id\": int, \"payload\": str, \"delivery_count\": int}`，无消息可拉返回 None。\n投递与重投规则（now 参数便于测试）：某订阅者视角的消息状态有 未投递 / 投递中未确认(记录 delivery_count 与 last_delivery_ts) / 已确认(ack) / 已死信：\n1. 未投递过的消息可被 poll 投递，投递后 delivery_count=1、记录 last_delivery_ts=now 并返回（保持 FIFO，优先返回最早的待处理消息）；\n2. 投递中但未 ack 的消息，若 `now - last_delivery_ts >= ack_timeout`（超时未确认）且 `delivery_count < max_retries`：允许重投，`delivery_count += 1` 并返回；若未超时不重投该消息（但队列中若还有更靠后未投递的新消息，可选择返回 None 或下一条新消息——建议严格 FIFO 只检查队头未确认消息：队头在投递中未超时则 poll 返回 None；队头转入死信后自动顺延检查下一未确认消息）。\n3. 当某消息已投递次数达到 max_retries 且再次超时仍未 ack：将其移入死信队列（不再正常投递），并在本次 poll 继续尝试返回后续未确认消息，若无则返回 None。\n- ack(topic: str, consumer: str, message_id: int) -> bool：确认收到消息。消息存在且属于该消费者已投递未确认集合时标记确认返回 True，否则返回 False。\n- get_dlq(topic: str) -> list[dict]：返回 topic 死信队列中的消息列表，每项含 `message_id` 与 `payload`（按进入死信先后排序）。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
@@ -97,9 +97,9 @@
         "hitl_reason": null
       },
       {
-        "node_id": "code_ack_requeue_dlq",
-        "title": "实现 ack、超时重投与死信队列逻辑",
-        "goal_description": "在 solution.py 中实现 ack(msg_id, consumer_id) 确认消息并清理未确认状态；requeue_unacked(timeout_sec) 扫描超过 timeout_sec 未确认的消息并重新入队，重试次数递增；当重试次数超过最大重试次数时将消息移入死信队列；list_dead_letters() 返回死信消息列表。",
+        "node_id": "poll_ack_impl",
+        "title": "poll 与 ack 消费确认实现",
+        "goal_description": "在 solution.py 现有骨架上实现 poll(group, consumer_id) 与 ack(msg_id, consumer_id)：同组内消息按 FIFO 投递给单个消费者且不重复投递，poll 返回消息记录（含 msg_id 与 payload），ack 校验 msg_id 与 consumer_id 归属并幂等处理重复 ack，未订阅或未知消费者组返回空结果。输出完整 solution.py。",
         "required_tags": [
           "python",
           "coding"
@@ -110,9 +110,9 @@
         ],
         "preferred_role": "CoderAgent",
         "depends_on": [
-          "code_broker_core"
+          "core_skeleton"
         ],
-        "extra_constraints": "重投与死信判定需保证幂等与状态一致，避免重复入队或重复进死信",
+        "extra_constraints": "串行修改同一入口文件 solution.py，必须在上游完整代码基础上输出完整文件；ack 对非法 msg_id 或错误 consumer_id 不得破坏内部状态。\n【精确接口契约】交付 solution.py，顶层定义类 MessageBroker(ack_timeout: float = 5.0, max_retries: int = 3)。方法签名与规则：\n- subscribe(topic: str, consumer: str) -> None：订阅者 consumer 订阅主题 topic（幂等）。本服务采用**发布订阅广播模式**：每个订阅者独立接收其订阅之后发布的全部消息，不同订阅者之间的消费与确认进度完全隔离（A 消费者 ack 不影响 B 消费者仍能收到该消息）。\n- publish(topic: str, payload: str, now: float | None = None) -> int：向 topic 发布消息（供所有已订阅者消费）返回整数 message_id（消息时间戳记为 now，None 用 time.time()）。\n- poll(topic: str, consumer: str, now: float | None = None) -> dict | None：为该消费者拉取下一条可投递消息，返回 `{\"message_id\": int, \"payload\": str, \"delivery_count\": int}`，无消息可拉返回 None。\n投递与重投规则（now 参数便于测试）：某订阅者视角的消息状态有 未投递 / 投递中未确认(记录 delivery_count 与 last_delivery_ts) / 已确认(ack) / 已死信：\n1. 未投递过的消息可被 poll 投递，投递后 delivery_count=1、记录 last_delivery_ts=now 并返回（保持 FIFO，优先返回最早的待处理消息）；\n2. 投递中但未 ack 的消息，若 `now - last_delivery_ts >= ack_timeout`（超时未确认）且 `delivery_count < max_retries`：允许重投，`delivery_count += 1` 并返回；若未超时不重投该消息（但队列中若还有更靠后未投递的新消息，可选择返回 None 或下一条新消息——建议严格 FIFO 只检查队头未确认消息：队头在投递中未超时则 poll 返回 None；队头转入死信后自动顺延检查下一未确认消息）。\n3. 当某消息已投递次数达到 max_retries 且再次超时仍未 ack：将其移入死信队列（不再正常投递），并在本次 poll 继续尝试返回后续未确认消息，若无则返回 None。\n- ack(topic: str, consumer: str, message_id: int) -> bool：确认收到消息。消息存在且属于该消费者已投递未确认集合时标记确认返回 True，否则返回 False。\n- get_dlq(topic: str) -> list[dict]：返回 topic 死信队列中的消息列表，每项含 `message_id` 与 `payload`（按进入死信先后排序）。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
@@ -128,22 +128,153 @@
         "hitl_reason": null
       },
       {
-        "node_id": "test_broker",
-        "title": "编写并运行边界单元测试",
-        "goal_description": "编写 pytest 单元测试覆盖：多消费者组独立消费互不影响、poll 后未 ack 超时重投、超过最大重试次数进入死信队列、ack 后不再重投、list_dead_letters 返回内容正确、空队列与未知 group/consumer 等边界场景；在沙箱运行 pytest 并给出客观验收结论与缺陷定位。（涉及核心代码文件 solution.py）",
+        "node_id": "requeue_impl",
+        "title": "未确认超时重投实现",
+        "goal_description": "在 solution.py 中实现 requeue_unacked(timeout_sec)：扫描所有消费者组中已投递但未 ack 且投递时间超过 timeout_sec 的消息，将其重新放回原消费者组队列（保持顺序语义），累加重试计数并更新投递时间戳；已 ack 消息不受影响，未超时消息不被重投。输出完整 solution.py。",
+        "required_tags": [
+          "python",
+          "algorithm"
+        ],
+        "aux_tags": [
+          "coding",
+          "debug"
+        ],
+        "preferred_role": "CoderAgent",
+        "depends_on": [
+          "poll_ack_impl"
+        ],
+        "extra_constraints": "串行修改 solution.py；重投判定基于可注入时钟，timeout_sec 边界（等于阈值）行为需与设计文档一致。\n【精确接口契约】交付 solution.py，顶层定义类 MessageBroker(ack_timeout: float = 5.0, max_retries: int = 3)。方法签名与规则：\n- subscribe(topic: str, consumer: str) -> None：订阅者 consumer 订阅主题 topic（幂等）。本服务采用**发布订阅广播模式**：每个订阅者独立接收其订阅之后发布的全部消息，不同订阅者之间的消费与确认进度完全隔离（A 消费者 ack 不影响 B 消费者仍能收到该消息）。\n- publish(topic: str, payload: str, now: float | None = None) -> int：向 topic 发布消息（供所有已订阅者消费）返回整数 message_id（消息时间戳记为 now，None 用 time.time()）。\n- poll(topic: str, consumer: str, now: float | None = None) -> dict | None：为该消费者拉取下一条可投递消息，返回 `{\"message_id\": int, \"payload\": str, \"delivery_count\": int}`，无消息可拉返回 None。\n投递与重投规则（now 参数便于测试）：某订阅者视角的消息状态有 未投递 / 投递中未确认(记录 delivery_count 与 last_delivery_ts) / 已确认(ack) / 已死信：\n1. 未投递过的消息可被 poll 投递，投递后 delivery_count=1、记录 last_delivery_ts=now 并返回（保持 FIFO，优先返回最早的待处理消息）；\n2. 投递中但未 ack 的消息，若 `now - last_delivery_ts >= ack_timeout`（超时未确认）且 `delivery_count < max_retries`：允许重投，`delivery_count += 1` 并返回；若未超时不重投该消息（但队列中若还有更靠后未投递的新消息，可选择返回 None 或下一条新消息——建议严格 FIFO 只检查队头未确认消息：队头在投递中未超时则 poll 返回 None；队头转入死信后自动顺延检查下一未确认消息）。\n3. 当某消息已投递次数达到 max_retries 且再次超时仍未 ack：将其移入死信队列（不再正常投递），并在本次 poll 继续尝试返回后续未确认消息，若无则返回 None。\n- ack(topic: str, consumer: str, message_id: int) -> bool：确认收到消息。消息存在且属于该消费者已投递未确认集合时标记确认返回 True，否则返回 False。\n- get_dlq(topic: str) -> list[dict]：返回 topic 死信队列中的消息列表，每项含 `message_id` 与 `payload`（按进入死信先后排序）。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "dead_letter_impl",
+        "title": "最大重试与死信队列实现",
+        "goal_description": "在 solution.py 中实现最大重试次数控制与死信队列：当消息重试次数超过最大重试次数时不再重投，转入死信队列并记录原因与原始 payload；实现 list_dead_letters() 返回死信记录列表（含 msg_id、topic、group、payload、重试次数等字段），并保证死信消息不再被 poll 取出。输出完整 solution.py。",
+        "required_tags": [
+          "python",
+          "coding"
+        ],
+        "aux_tags": [
+          "algorithm",
+          "edge-case"
+        ],
+        "preferred_role": "CoderAgent",
+        "depends_on": [
+          "requeue_impl"
+        ],
+        "extra_constraints": "串行修改 solution.py；最大重试次数需可配置且默认值明确；list_dead_letters 返回副本避免外部修改内部状态。\n【精确接口契约】交付 solution.py，顶层定义类 MessageBroker(ack_timeout: float = 5.0, max_retries: int = 3)。方法签名与规则：\n- subscribe(topic: str, consumer: str) -> None：订阅者 consumer 订阅主题 topic（幂等）。本服务采用**发布订阅广播模式**：每个订阅者独立接收其订阅之后发布的全部消息，不同订阅者之间的消费与确认进度完全隔离（A 消费者 ack 不影响 B 消费者仍能收到该消息）。\n- publish(topic: str, payload: str, now: float | None = None) -> int：向 topic 发布消息（供所有已订阅者消费）返回整数 message_id（消息时间戳记为 now，None 用 time.time()）。\n- poll(topic: str, consumer: str, now: float | None = None) -> dict | None：为该消费者拉取下一条可投递消息，返回 `{\"message_id\": int, \"payload\": str, \"delivery_count\": int}`，无消息可拉返回 None。\n投递与重投规则（now 参数便于测试）：某订阅者视角的消息状态有 未投递 / 投递中未确认(记录 delivery_count 与 last_delivery_ts) / 已确认(ack) / 已死信：\n1. 未投递过的消息可被 poll 投递，投递后 delivery_count=1、记录 last_delivery_ts=now 并返回（保持 FIFO，优先返回最早的待处理消息）；\n2. 投递中但未 ack 的消息，若 `now - last_delivery_ts >= ack_timeout`（超时未确认）且 `delivery_count < max_retries`：允许重投，`delivery_count += 1` 并返回；若未超时不重投该消息（但队列中若还有更靠后未投递的新消息，可选择返回 None 或下一条新消息——建议严格 FIFO 只检查队头未确认消息：队头在投递中未超时则 poll 返回 None；队头转入死信后自动顺延检查下一未确认消息）。\n3. 当某消息已投递次数达到 max_retries 且再次超时仍未 ack：将其移入死信队列（不再正常投递），并在本次 poll 继续尝试返回后续未确认消息，若无则返回 None。\n- ack(topic: str, consumer: str, message_id: int) -> bool：确认收到消息。消息存在且属于该消费者已投递未确认集合时标记确认返回 True，否则返回 False。\n- get_dlq(topic: str) -> list[dict]：返回 topic 死信队列中的消息列表，每项含 `message_id` 与 `payload`（按进入死信先后排序）。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "group_isolation_impl",
+        "title": "多消费者组隔离与并发安全完善",
+        "goal_description": "在 solution.py 中完善多消费者组独立消费语义：同一消息在每个订阅组各有一份独立副本与独立重试计数，一个组的 ack/重投/死信不影响其他组；同组内多消费者竞争消费不重复投递；补充线程安全（锁）与状态一致性处理，并整理模块级导出与类型注解。输出完整 solution.py。",
+        "required_tags": [
+          "python",
+          "coding"
+        ],
+        "aux_tags": [
+          "algorithm",
+          "debug"
+        ],
+        "preferred_role": "CoderAgent",
+        "depends_on": [
+          "dead_letter_impl"
+        ],
+        "extra_constraints": "串行修改 solution.py；不得改变已约定的公开方法签名；锁粒度需避免死锁。\n【精确接口契约】交付 solution.py，顶层定义类 MessageBroker(ack_timeout: float = 5.0, max_retries: int = 3)。方法签名与规则：\n- subscribe(topic: str, consumer: str) -> None：订阅者 consumer 订阅主题 topic（幂等）。本服务采用**发布订阅广播模式**：每个订阅者独立接收其订阅之后发布的全部消息，不同订阅者之间的消费与确认进度完全隔离（A 消费者 ack 不影响 B 消费者仍能收到该消息）。\n- publish(topic: str, payload: str, now: float | None = None) -> int：向 topic 发布消息（供所有已订阅者消费）返回整数 message_id（消息时间戳记为 now，None 用 time.time()）。\n- poll(topic: str, consumer: str, now: float | None = None) -> dict | None：为该消费者拉取下一条可投递消息，返回 `{\"message_id\": int, \"payload\": str, \"delivery_count\": int}`，无消息可拉返回 None。\n投递与重投规则（now 参数便于测试）：某订阅者视角的消息状态有 未投递 / 投递中未确认(记录 delivery_count 与 last_delivery_ts) / 已确认(ack) / 已死信：\n1. 未投递过的消息可被 poll 投递，投递后 delivery_count=1、记录 last_delivery_ts=now 并返回（保持 FIFO，优先返回最早的待处理消息）；\n2. 投递中但未 ack 的消息，若 `now - last_delivery_ts >= ack_timeout`（超时未确认）且 `delivery_count < max_retries`：允许重投，`delivery_count += 1` 并返回；若未超时不重投该消息（但队列中若还有更靠后未投递的新消息，可选择返回 None 或下一条新消息——建议严格 FIFO 只检查队头未确认消息：队头在投递中未超时则 poll 返回 None；队头转入死信后自动顺延检查下一未确认消息）。\n3. 当某消息已投递次数达到 max_retries 且再次超时仍未 ack：将其移入死信队列（不再正常投递），并在本次 poll 继续尝试返回后续未确认消息，若无则返回 None。\n- ack(topic: str, consumer: str, message_id: int) -> bool：确认收到消息。消息存在且属于该消费者已投递未确认集合时标记确认返回 True，否则返回 False。\n- get_dlq(topic: str) -> list[dict]：返回 topic 死信队列中的消息列表，每项含 `message_id` 与 `payload`（按进入死信先后排序）。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "unit_tests_basic",
+        "title": "基础功能单元测试编写",
+        "goal_description": "编写 pytest 测试文件，覆盖 subscribe/publish/poll/ack 主流程：msg_id 唯一性、FIFO 顺序、ack 后不再投递、重复 ack 幂等、未知主题与未知消费者组的边界行为，并验证 solution.py 可被 `from solution import MessageBroker` 直接导入。",
+        "required_tags": [
+          "testing",
+          "python"
+        ],
+        "aux_tags": [
+          "coding"
+        ],
+        "preferred_role": "TesterAgent",
+        "depends_on": [
+          "group_isolation_impl",
+          "core_skeleton",
+          "poll_ack_impl",
+          "requeue_impl",
+          "dead_letter_impl"
+        ],
+        "extra_constraints": "测试使用可注入时钟或 monkeypatch 控制时间，不依赖真实 sleep；测试文件与 solution.py 分离。\n【精确接口契约】交付 solution.py，顶层定义类 MessageBroker(ack_timeout: float = 5.0, max_retries: int = 3)。方法签名与规则：\n- subscribe(topic: str, consumer: str) -> None：订阅者 consumer 订阅主题 topic（幂等）。本服务采用**发布订阅广播模式**：每个订阅者独立接收其订阅之后发布的全部消息，不同订阅者之间的消费与确认进度完全隔离（A 消费者 ack 不影响 B 消费者仍能收到该消息）。\n- publish(topic: str, payload: str, now: float | None = None) -> int：向 topic 发布消息（供所有已订阅者消费）返回整数 message_id（消息时间戳记为 now，None 用 time.time()）。\n- poll(topic: str, consumer: str, now: float | None = None) -> dict | None：为该消费者拉取下一条可投递消息，返回 `{\"message_id\": int, \"payload\": str, \"delivery_count\": int}`，无消息可拉返回 None。\n投递与重投规则（now 参数便于测试）：某订阅者视角的消息状态有 未投递 / 投递中未确认(记录 delivery_count 与 last_delivery_ts) / 已确认(ack) / 已死信：\n1. 未投递过的消息可被 poll 投递，投递后 delivery_count=1、记录 last_delivery_ts=now 并返回（保持 FIFO，优先返回最早的待处理消息）；\n2. 投递中但未 ack 的消息，若 `now - last_delivery_ts >= ack_timeout`（超时未确认）且 `delivery_count < max_retries`：允许重投，`delivery_count += 1` 并返回；若未超时不重投该消息（但队列中若还有更靠后未投递的新消息，可选择返回 None 或下一条新消息——建议严格 FIFO 只检查队头未确认消息：队头在投递中未超时则 poll 返回 None；队头转入死信后自动顺延检查下一未确认消息）。\n3. 当某消息已投递次数达到 max_retries 且再次超时仍未 ack：将其移入死信队列（不再正常投递），并在本次 poll 继续尝试返回后续未确认消息，若无则返回 None。\n- ack(topic: str, consumer: str, message_id: int) -> bool：确认收到消息。消息存在且属于该消费者已投递未确认集合时标记确认返回 True，否则返回 False。\n- get_dlq(topic: str) -> list[dict]：返回 topic 死信队列中的消息列表，每项含 `message_id` 与 `payload`（按进入死信先后排序）。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "unit_tests_requeue_dlq",
+        "title": "超时重投与死信队列测试",
+        "goal_description": "编写 pytest 测试覆盖 requeue_unacked(timeout_sec) 与死信逻辑：未超时不重投、超时后重投并可再次 poll、重试次数累加、超过最大重试次数进入死信队列且不再被 poll、list_dead_letters 返回内容正确且不可被外部篡改。",
         "required_tags": [
           "testing",
           "edge-case"
         ],
         "aux_tags": [
-          "python",
-          "debug"
+          "debug",
+          "python"
         ],
         "preferred_role": "TesterAgent",
         "depends_on": [
-          "code_ack_requeue_dlq"
+          "group_isolation_impl",
+          "core_skeleton",
+          "poll_ack_impl",
+          "requeue_impl",
+          "dead_letter_impl"
         ],
-        "extra_constraints": "测试需通过 from solution import MessageBroker 导入，不修改 solution.py 公开接口",
+        "extra_constraints": "覆盖 timeout_sec 等于阈值、为 0、负数等边界；断言死信记录字段完整。\n【精确接口契约】交付 solution.py，顶层定义类 MessageBroker(ack_timeout: float = 5.0, max_retries: int = 3)。方法签名与规则：\n- subscribe(topic: str, consumer: str) -> None：订阅者 consumer 订阅主题 topic（幂等）。本服务采用**发布订阅广播模式**：每个订阅者独立接收其订阅之后发布的全部消息，不同订阅者之间的消费与确认进度完全隔离（A 消费者 ack 不影响 B 消费者仍能收到该消息）。\n- publish(topic: str, payload: str, now: float | None = None) -> int：向 topic 发布消息（供所有已订阅者消费）返回整数 message_id（消息时间戳记为 now，None 用 time.time()）。\n- poll(topic: str, consumer: str, now: float | None = None) -> dict | None：为该消费者拉取下一条可投递消息，返回 `{\"message_id\": int, \"payload\": str, \"delivery_count\": int}`，无消息可拉返回 None。\n投递与重投规则（now 参数便于测试）：某订阅者视角的消息状态有 未投递 / 投递中未确认(记录 delivery_count 与 last_delivery_ts) / 已确认(ack) / 已死信：\n1. 未投递过的消息可被 poll 投递，投递后 delivery_count=1、记录 last_delivery_ts=now 并返回（保持 FIFO，优先返回最早的待处理消息）；\n2. 投递中但未 ack 的消息，若 `now - last_delivery_ts >= ack_timeout`（超时未确认）且 `delivery_count < max_retries`：允许重投，`delivery_count += 1` 并返回；若未超时不重投该消息（但队列中若还有更靠后未投递的新消息，可选择返回 None 或下一条新消息——建议严格 FIFO 只检查队头未确认消息：队头在投递中未超时则 poll 返回 None；队头转入死信后自动顺延检查下一未确认消息）。\n3. 当某消息已投递次数达到 max_retries 且再次超时仍未 ack：将其移入死信队列（不再正常投递），并在本次 poll 继续尝试返回后续未确认消息，若无则返回 None。\n- ack(topic: str, consumer: str, message_id: int) -> bool：确认收到消息。消息存在且属于该消费者已投递未确认集合时标记确认返回 True，否则返回 False。\n- get_dlq(topic: str) -> list[dict]：返回 topic 死信队列中的消息列表，每项含 `message_id` 与 `payload`（按进入死信先后排序）。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
@@ -159,22 +290,122 @@
         "hitl_reason": null
       },
       {
-        "node_id": "review_and_docs",
-        "title": "代码审查与工程文档汇总",
-        "goal_description": "审查 solution.py 的代码质量与安全规范（无硬编码密钥、无危险动态执行、状态管理无泄漏），核对接口与设计文档一致性，撰写 README 说明模块用法、方法语义、重投与死信机制及测试结论。",
+        "node_id": "unit_tests_group_isolation",
+        "title": "多消费者组隔离测试",
+        "goal_description": "编写 pytest 测试验证多消费者组独立消费互不影响：两个组订阅同一主题各自收到全部消息、一组 ack 不影响另一组未确认状态、一组消息进死信不影响另一组正常消费、同组多消费者不重复消费同一消息。",
         "required_tags": [
-          "review",
-          "markdown"
+          "testing",
+          "edge-case"
         ],
         "aux_tags": [
-          "security",
+          "debug"
+        ],
+        "preferred_role": "TesterAgent",
+        "depends_on": [
+          "group_isolation_impl",
+          "core_skeleton",
+          "poll_ack_impl",
+          "requeue_impl",
+          "dead_letter_impl"
+        ],
+        "extra_constraints": "测试需显式断言各组独立的重试计数与死信队列内容。\n【精确接口契约】交付 solution.py，顶层定义类 MessageBroker(ack_timeout: float = 5.0, max_retries: int = 3)。方法签名与规则：\n- subscribe(topic: str, consumer: str) -> None：订阅者 consumer 订阅主题 topic（幂等）。本服务采用**发布订阅广播模式**：每个订阅者独立接收其订阅之后发布的全部消息，不同订阅者之间的消费与确认进度完全隔离（A 消费者 ack 不影响 B 消费者仍能收到该消息）。\n- publish(topic: str, payload: str, now: float | None = None) -> int：向 topic 发布消息（供所有已订阅者消费）返回整数 message_id（消息时间戳记为 now，None 用 time.time()）。\n- poll(topic: str, consumer: str, now: float | None = None) -> dict | None：为该消费者拉取下一条可投递消息，返回 `{\"message_id\": int, \"payload\": str, \"delivery_count\": int}`，无消息可拉返回 None。\n投递与重投规则（now 参数便于测试）：某订阅者视角的消息状态有 未投递 / 投递中未确认(记录 delivery_count 与 last_delivery_ts) / 已确认(ack) / 已死信：\n1. 未投递过的消息可被 poll 投递，投递后 delivery_count=1、记录 last_delivery_ts=now 并返回（保持 FIFO，优先返回最早的待处理消息）；\n2. 投递中但未 ack 的消息，若 `now - last_delivery_ts >= ack_timeout`（超时未确认）且 `delivery_count < max_retries`：允许重投，`delivery_count += 1` 并返回；若未超时不重投该消息（但队列中若还有更靠后未投递的新消息，可选择返回 None 或下一条新消息——建议严格 FIFO 只检查队头未确认消息：队头在投递中未超时则 poll 返回 None；队头转入死信后自动顺延检查下一未确认消息）。\n3. 当某消息已投递次数达到 max_retries 且再次超时仍未 ack：将其移入死信队列（不再正常投递），并在本次 poll 继续尝试返回后续未确认消息，若无则返回 None。\n- ack(topic: str, consumer: str, message_id: int) -> bool：确认收到消息。消息存在且属于该消费者已投递未确认集合时标记确认返回 True，否则返回 False。\n- get_dlq(topic: str) -> list[dict]：返回 topic 死信队列中的消息列表，每项含 `message_id` 与 `payload`（按进入死信先后排序）。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "test_run_verify",
+        "title": "沙箱运行 pytest 与缺陷定位",
+        "goal_description": "在沙箱中运行全部 pytest 测试，汇总通过/失败结果，对失败用例给出缺陷定位与修复建议；若发现实现缺陷，明确列出需修改的 solution.py 具体位置与期望行为，并给出客观验收结论。",
+        "required_tags": [
+          "testing",
+          "debug"
+        ],
+        "aux_tags": [
+          "python"
+        ],
+        "preferred_role": "TesterAgent",
+        "depends_on": [
+          "unit_tests_basic",
+          "unit_tests_requeue_dlq",
+          "unit_tests_group_isolation",
+          "core_skeleton",
+          "poll_ack_impl",
+          "requeue_impl",
+          "dead_letter_impl",
+          "group_isolation_impl"
+        ],
+        "extra_constraints": "输出完整测试运行日志摘要与最终验收结论（通过/不通过）。\n【精确接口契约】交付 solution.py，顶层定义类 MessageBroker(ack_timeout: float = 5.0, max_retries: int = 3)。方法签名与规则：\n- subscribe(topic: str, consumer: str) -> None：订阅者 consumer 订阅主题 topic（幂等）。本服务采用**发布订阅广播模式**：每个订阅者独立接收其订阅之后发布的全部消息，不同订阅者之间的消费与确认进度完全隔离（A 消费者 ack 不影响 B 消费者仍能收到该消息）。\n- publish(topic: str, payload: str, now: float | None = None) -> int：向 topic 发布消息（供所有已订阅者消费）返回整数 message_id（消息时间戳记为 now，None 用 time.time()）。\n- poll(topic: str, consumer: str, now: float | None = None) -> dict | None：为该消费者拉取下一条可投递消息，返回 `{\"message_id\": int, \"payload\": str, \"delivery_count\": int}`，无消息可拉返回 None。\n投递与重投规则（now 参数便于测试）：某订阅者视角的消息状态有 未投递 / 投递中未确认(记录 delivery_count 与 last_delivery_ts) / 已确认(ack) / 已死信：\n1. 未投递过的消息可被 poll 投递，投递后 delivery_count=1、记录 last_delivery_ts=now 并返回（保持 FIFO，优先返回最早的待处理消息）；\n2. 投递中但未 ack 的消息，若 `now - last_delivery_ts >= ack_timeout`（超时未确认）且 `delivery_count < max_retries`：允许重投，`delivery_count += 1` 并返回；若未超时不重投该消息（但队列中若还有更靠后未投递的新消息，可选择返回 None 或下一条新消息——建议严格 FIFO 只检查队头未确认消息：队头在投递中未超时则 poll 返回 None；队头转入死信后自动顺延检查下一未确认消息）。\n3. 当某消息已投递次数达到 max_retries 且再次超时仍未 ack：将其移入死信队列（不再正常投递），并在本次 poll 继续尝试返回后续未确认消息，若无则返回 None。\n- ack(topic: str, consumer: str, message_id: int) -> bool：确认收到消息。消息存在且属于该消费者已投递未确认集合时标记确认返回 True，否则返回 False。\n- get_dlq(topic: str) -> list[dict]：返回 topic 死信队列中的消息列表，每项含 `message_id` 与 `payload`（按进入死信先后排序）。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "code_review_security",
+        "title": "代码审查与安全规范检查",
+        "goal_description": "审查 solution.py 与测试代码：检查硬编码密钥、异常吞没、可变默认参数、共享状态竞态、死信队列外部可篡改等安全与健壮性问题，检查公开 API 与设计文档一致性，输出问题清单与整改建议。",
+        "required_tags": [
+          "review",
+          "security"
+        ],
+        "aux_tags": [
           "python"
         ],
         "preferred_role": "DocReviewerAgent",
         "depends_on": [
-          "test_broker"
+          "test_run_verify"
         ],
-        "extra_constraints": "文档需明确多消费者组隔离、超时重投与死信队列的行为说明",
+        "extra_constraints": "审查结论需逐条对应到具体文件与函数。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "readme_report",
+        "title": "工程 README 与验收报告撰写",
+        "goal_description": "撰写工程 README：说明 MessageBroker 的类与方法用法示例、多消费者组语义、超时重投与死信队列机制、最大重试次数配置方式、测试运行命令与测试结果摘要，并汇总审查问题与最终验收结论。",
+        "required_tags": [
+          "markdown",
+          "review"
+        ],
+        "aux_tags": [
+          "python"
+        ],
+        "preferred_role": "DocReviewerAgent",
+        "depends_on": [
+          "code_review_security"
+        ],
+        "extra_constraints": "README 需包含可直接运行的示例代码片段，且与 solution.py 实际签名一致。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,

@@ -1,0 +1,59 @@
+id: C01
+case_id: C01
+title: 带限流与统计的短链服务
+level: hard
+level_label: 复杂
+kind: fastapi
+requirement: 完整短链 Web 服务：短码生成、302 跳转、按访问者 IP 滑动窗口限流、点击量统计查询接口与限流阈值配置
+preferred_role_hints:
+- api
+- python
+- algorithm
+expected_file: app/main.py
+expected_signature: 'app/main.py -> app: FastAPI'
+contract_prompt: '交付 app/main.py 暴露 app（FastAPI + SQLite，内存库须 StaticPool + check_same_thread=False
+  或临时文件 SQLite）。路由请直接用 @app.post / @app.get 装饰器声明，不要用单一 catch-all 路由。严格实现以下接口：
+
+  1. POST /links：JSON {"url": str}（可加可选 expire_seconds 参数）-> 200/201 返回 JSON 含 `code`（非空字符串短码）。
+
+  2. GET /{code}：短码存在则执行点击统计 clicks+1 并返回 HTTP 302（响应头 `Location` 等于原始 url）；短码不存在返回
+  404。注意：限流针对此跳转接口按访客 IP 生效，访客 IP 优先取请求头 `X-Client-IP`（若有），否则取 request.client.host。按请求到达滑动窗口计数：窗口内前
+  max_requests 次请求放行（短码存在则 302，不存在的短码不计点击），第 max_requests+1 次起返回 HTTP 429。不同访客 IP
+  的限流计数相互独立。
+
+  3. GET /links/{code}/stats -> 200：返回 JSON {"code": code, "clicks": int}（clicks 为成功
+  302 跳转的次数；被限流 429 或 404 不增加点击；新创建未跳转时 clicks 为 0；短码不存在返回 404）。
+
+  4. POST /config/rate-limit：JSON {"window_seconds": float, "max_requests": int} ->
+  200，更新限流窗口与最大请求数并清空旧限流计数（方便配置立即生效），返回含 `ok`（True）或配置的 JSON。
+
+  默认限流参数建议 window_seconds=60, max_requests=100。README.md 写明 uvicorn 启动命令与接口列表。'
+score_threshold: 0.85
+score_weights:
+  pytest: 0.5
+  acceptance: 0.3
+  static: 0.2
+success_rule: CaseScore >= 0.85 and PytestPassRate > 0
+test_focus: 密封 pytest（test_case.py）+ 非 pytest 验收点（checks.py）+ AST 静态规则
+acceptance_rules:
+- type: entry_file
+  path: app/main.py
+  min_bytes: 300
+- type: openapi_paths
+  name: OpenAPI 声明短链、统计与限流配置路径
+  routes:
+  - - POST
+    - /links
+  - - POST
+    - /config/rate-limit
+- type: schema_tokens
+  tokens:
+  - clicks
+  - '302'
+  - '429'
+- type: readme
+  name: README 启动与接口说明
+  min_chars: 120
+  must_contain:
+  - uvicorn
+  - /links

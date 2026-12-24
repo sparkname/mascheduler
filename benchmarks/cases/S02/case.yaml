@@ -1,0 +1,35 @@
+id: S02
+case_id: S02
+title: 通用 LRU 缓存
+level: easy
+level_label: 简单
+kind: module
+requirement: 实现容量受限的 LRU 缓存类，支持 get、put、delete 与过期 TTL，要求 O(1) 复杂度
+preferred_role_hints:
+- python
+- coding
+- algorithm
+expected_file: solution.py
+expected_signature: solution.py
+contract_prompt: '交付 solution.py，顶层定义类 LRUCache(capacity: int)。方法签名：get(self, key,
+  default=None)、put(self, key, value, ttl=None) -> None、delete(self, key) -> bool、__len__(self)
+  -> int。键为可哈希类型。get 命中且未过期时返回 value 并将该键刷新为最近使用（most recently used）；未命中或已过期时返回 default（过期键顺带清理）。put
+  插入或覆盖已有键的值与 TTL（重复 put 也刷新热度），当键数超过 capacity 时淘汰最久未使用（LRU）的键；capacity<=0 时抛 ValueError。ttl
+  为秒数（float），None 表示永不过期；自 put 时刻起经过 ttl 秒后过期（用 time.monotonic() 计时，测试用 ttl=0.05 并
+  sleep 0.08 验证）。delete 删除指定键，键存在（无论是否过期）时删除并返回 True，不存在返回 False；__len__ 返回当前未过期的键数量。get/put
+  必须为 O(1) 复杂度：内部使用 collections.OrderedDict 或双向链表+哈希表，禁止 O(n) 线性扫描。'
+score_threshold: 0.85
+score_weights:
+  pytest: 0.5
+  acceptance: 0.3
+  static: 0.2
+success_rule: CaseScore >= 0.85 and PytestPassRate > 0
+test_focus: 密封 pytest（test_case.py）+ 非 pytest 验收点（checks.py）+ AST 静态规则
+acceptance_rules:
+- type: entry_file
+  path: solution.py
+  min_bytes: 120
+- type: regex
+  name: O(1) 数据结构（OrderedDict 或双向链表指针）
+  pattern: OrderedDict|\bprev\b.*\bnext\b
+  must: true

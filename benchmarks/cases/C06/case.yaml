@@ -1,0 +1,61 @@
+id: C06
+case_id: C06
+title: 多租户 RBAC 权限系统
+level: hard
+level_label: 复杂
+kind: fastapi
+requirement: 设计租户、用户、角色、权限四表，实现数据行级租户隔离与接口级权限校验装饰器，跨租户访问返回 403/404
+preferred_role_hints:
+- api
+- security
+- database
+expected_file: app/main.py
+expected_signature: 'app/main.py -> app: FastAPI'
+contract_prompt: '交付 app/main.py 暴露 app（FastAPI + SQLite，内存库须 StaticPool + check_same_thread=False
+  或临时文件 SQLite）。数据库中创建名为 tenants、users、roles、permissions 的四张表（可用 SQLAlchemy 或原生 SQL
+  DDL 建表）。通过请求头 `X-Tenant-ID` 传递租户标识（字符串，如 ''tenantA''、''tenantB''），通过请求头 `X-User-Role`
+  传递角色（''admin'' 或 ''viewer'' 等）。严格实现：
+
+  1. POST /resources：请求头 X-Tenant-ID（缺失时返回 400 或 422）；JSON {"name": str, "content":
+  str = ""}；角色权限校验：X-User-Role 为 ''viewer'' 时返回 HTTP 403（viewer 无创建权限），''admin'' 可创建；成功
+  200/201 返回 JSON 含整数 `id`, `name`, `tenant_id`（等于请求头 X-Tenant-ID）。
+
+  2. GET /resources：请求头 X-Tenant-ID -> 200 返回**仅属于该租户**的资源列表（JSON 数组）。
+
+  3. GET /resources/{resource_id}：请求头 X-Tenant-ID -> 本租户资源存在返回 200（含 id, name, content,
+  tenant_id）；**跨租户访问其他租户的资源必须返回 HTTP 404**（不泄露其他租户数据存在性）；不存在也返回 404。
+
+  4. PUT /resources/{resource_id}：请求头 X-Tenant-ID，JSON {"name": str} -> 仅当资源属于该租户时更新成功返回
+  200；跨租户修改返回 404 或 403 且**目标资源数据绝不被篡改**。
+
+  5. POST /admin/users：接口级权限控制——仅 X-User-Role == ''admin'' 可调用（返回 200/201，JSON 传 {"username":
+  str}）；X-User-Role 为 ''viewer'' 或其他非 admin 值（含缺失）一律返回 HTTP 403。
+
+  另提供 GET /health（或无需鉴权的健康检查可省略）。README.md 简述 RBAC 与租户隔离说明。'
+score_threshold: 0.85
+score_weights:
+  pytest: 0.5
+  acceptance: 0.3
+  static: 0.2
+success_rule: CaseScore >= 0.85 and PytestPassRate > 0
+test_focus: 密封 pytest（test_case.py）+ 非 pytest 验收点（checks.py）+ AST 静态规则
+acceptance_rules:
+- type: entry_file
+  path: app/main.py
+  min_bytes: 300
+- type: openapi_paths
+  name: OpenAPI 声明资源与管理接口
+  routes:
+  - - POST
+    - /resources
+  - - GET
+    - /resources
+  - - POST
+    - /admin/users
+- type: schema_tokens
+  name: 四张 RBAC 基础表
+  tokens:
+  - tenants
+  - users
+  - roles
+  - permissions

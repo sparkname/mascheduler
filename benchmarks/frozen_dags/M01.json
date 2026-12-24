@@ -1,45 +1,17 @@
 {
   "case_id": "M01",
-  "frozen_at": "2026-12-24T13:39:47.226844+08:00",
+  "frozen_at": "2026-12-24T14:45:04.710549+08:00",
   "model": "deepseek-ai/DeepSeek-V4.1-Flash",
   "source": "Planner",
   "planner_attempts": 1,
-  "node_count": 7,
+  "node_count": 6,
   "dag": {
     "root_goal": "设计并实现 FastAPI 图书与借阅 CRUD 服务（入口 app/main.py 暴露 app 对象，使用 SQLite :memory: 或临时文件持久化），含图书库存副本数控制、借书/还书状态流转与逾期标记 REST 接口。",
     "nodes": [
       {
-        "node_id": "node_plan_scope",
-        "title": "需求拆解与接口范围规划",
-        "goal_description": "梳理图书与借阅业务需求，明确图书 CRUD、库存副本数控制、借书/还书状态流转、逾期标记等核心能力边界，输出模块划分与验收要点清单，作为后续设计与实现的依据。",
-        "required_tags": [
-          "planning",
-          "decomposition"
-        ],
-        "aux_tags": [
-          "architecture"
-        ],
-        "preferred_role": "PlannerAgent",
-        "depends_on": [],
-        "extra_constraints": "聚焦单服务 FastAPI + SQLite，不引入外部数据库依赖。",
-        "manual_agent_id": null,
-        "model_tier": "main",
-        "max_retries": 3,
-        "retry_count": 0,
-        "timeout_sec": 180,
-        "status": "PENDING",
-        "context_version": 1,
-        "row_version": 1,
-        "assigned_agent_id": null,
-        "critic_score": null,
-        "blocked_by_hitl": false,
-        "output_ref": null,
-        "hitl_reason": null
-      },
-      {
-        "node_id": "node_design_api_db",
-        "title": "REST 接口与 SQLite 数据模型设计",
-        "goal_description": "设计图书与借阅的数据模型（books、loans 等表结构 SQL DDL），定义 REST API 路径、方法、请求响应字段与错误码，明确库存副本扣减、借完拒绝、重复还书报错、逾期标记的状态流转规则，输出接口文档与建表 SQL。",
+        "node_id": "design_api_db",
+        "title": "接口与数据库设计",
+        "goal_description": "设计图书与借阅的数据模型、SQLite 表结构 DDL、REST API 路径/方法/请求响应字段及状态流转规则（含副本扣减、借完拒绝、重复还书报错、逾期标记），输出接口文档与建表 SQL。",
         "required_tags": [
           "api",
           "database",
@@ -49,10 +21,8 @@
           "planning"
         ],
         "preferred_role": "DesignerAgent",
-        "depends_on": [
-          "node_plan_scope"
-        ],
-        "extra_constraints": "数据库使用 SQLite 内存或临时文件；字段命名采用 snake_case；接口需覆盖图书 CRUD、借书、还书、逾期标记。",
+        "depends_on": [],
+        "extra_constraints": "字段命名采用 snake_case；数据库使用 SQLite :memory: 或临时文件，兼容 Python 3.11；明确借阅状态枚举与逾期判定规则。\n【精确接口契约】交付入口固定为 app/main.py（必须暴露 FastAPI 应用对象 app，所有测试通过 from app.main import app 与 TestClient(app) 调用；持久化使用 SQLite，内存库须配 check_same_thread=False 与 StaticPool，或使用临时文件 SQLite，禁止连接 MySQL）。必须严格实现以下 REST 路径与契约（路径名与字段名一字不差）：\n1. POST /books：JSON {\"title\": str, \"author\": str, \"isbn\": str, \"total_copies\": int}；成功返回 200 或 201，响应 JSON 至少含整数 `id` 与 `available_copies`（初始等于 total_copies）；支持 GET /books（返回图书 list）与 GET /books/{book_id}（不存在 404）。\n2. POST /borrow：JSON {\"book_id\": int, \"user_id\": str, \"days\": float = 14}（days 支持负数便于测试逾期，到期时间 due_ts = time.time() + days*86400）；成功返回 200，响应 JSON 含 `loan_id`（int）与 `id`（int，等于 loan_id）以及 `status`（值为 \"borrowed\"）；可借副本不足时返回 HTTP 409（不创建借阅记录、副本数不变），book_id 不存在返回 404；成功借出后 available_copies 减 1。\n3. POST /return：JSON {\"loan_id\": int}；成功返回 200 并将该书 available_copies 加 1，借阅状态置为 \"returned\"，响应 JSON 含 `status` 字段；重复还书返回 HTTP 400，loan_id 不存在返回 404。\n4. GET /loans：返回借阅记录 JSON 数组（支持可选查询参数 user_id 过滤）。每条记录至少含 `id`, `book_id`, `user_id`, `status`, `due_ts`；未归还且当前时间已超过 due_ts 的借阅记录，查询时 status 必须为 \"overdue\"（已归还记录保持 \"returned\"）。建表使用 books 与 loans 表；另生成 README.md 说明启动与接口。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
@@ -68,22 +38,22 @@
         "hitl_reason": null
       },
       {
-        "node_id": "node_impl_models_db",
-        "title": "数据模型与 SQLite 持久化层实现",
-        "goal_description": "按设计文档实现 SQLite 连接管理、建表初始化与图书/借阅数据访问层，支持内存或临时文件数据库，提供库存副本数原子扣减与归还恢复的基础操作。（涉及核心代码文件 app/main.py）",
+        "node_id": "code_models_db",
+        "title": "数据模型与数据库访问层实现",
+        "goal_description": "在独立子模块 app/models.py 与 app/db.py 中实现 SQLite 连接管理、建表初始化、图书与借阅记录的 CRUD 数据访问函数，以及库存副本数扣减/归还的原子操作。",
         "required_tags": [
           "python",
           "database",
           "coding"
         ],
         "aux_tags": [
-          "debug"
+          "algorithm"
         ],
         "preferred_role": "CoderAgent",
         "depends_on": [
-          "node_design_api_db"
+          "design_api_db"
         ],
-        "extra_constraints": "兼容 Python 3.11，沙箱断网，不依赖外部 MySQL。",
+        "extra_constraints": "仅修改 app/models.py 与 app/db.py，不修改 app/main.py；使用参数化 SQL 防止注入；支持 SQLite :memory: 或临时文件。\n【精确接口契约】交付入口固定为 app/main.py（必须暴露 FastAPI 应用对象 app，所有测试通过 from app.main import app 与 TestClient(app) 调用；持久化使用 SQLite，内存库须配 check_same_thread=False 与 StaticPool，或使用临时文件 SQLite，禁止连接 MySQL）。必须严格实现以下 REST 路径与契约（路径名与字段名一字不差）：\n1. POST /books：JSON {\"title\": str, \"author\": str, \"isbn\": str, \"total_copies\": int}；成功返回 200 或 201，响应 JSON 至少含整数 `id` 与 `available_copies`（初始等于 total_copies）；支持 GET /books（返回图书 list）与 GET /books/{book_id}（不存在 404）。\n2. POST /borrow：JSON {\"book_id\": int, \"user_id\": str, \"days\": float = 14}（days 支持负数便于测试逾期，到期时间 due_ts = time.time() + days*86400）；成功返回 200，响应 JSON 含 `loan_id`（int）与 `id`（int，等于 loan_id）以及 `status`（值为 \"borrowed\"）；可借副本不足时返回 HTTP 409（不创建借阅记录、副本数不变），book_id 不存在返回 404；成功借出后 available_copies 减 1。\n3. POST /return：JSON {\"loan_id\": int}；成功返回 200 并将该书 available_copies 加 1，借阅状态置为 \"returned\"，响应 JSON 含 `status` 字段；重复还书返回 HTTP 400，loan_id 不存在返回 404。\n4. GET /loans：返回借阅记录 JSON 数组（支持可选查询参数 user_id 过滤）。每条记录至少含 `id`, `book_id`, `user_id`, `status`, `due_ts`；未归还且当前时间已超过 due_ts 的借阅记录，查询时 status 必须为 \"overdue\"（已归还记录保持 \"returned\"）。建表使用 books 与 loans 表；另生成 README.md 说明启动与接口。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
@@ -99,56 +69,23 @@
         "hitl_reason": null
       },
       {
-        "node_id": "node_impl_book_crud",
-        "title": "图书 CRUD 接口实现",
-        "goal_description": "在 app/main.py 中暴露 FastAPI 应用对象 app，实现图书创建、查询、更新、删除接口，包含库存副本数字段校验与持久化调用。",
-        "required_tags": [
-          "python",
-          "coding",
-          "api"
-        ],
-        "aux_tags": [
-          "debug"
-        ],
-        "preferred_role": "CoderAgent",
-        "depends_on": [
-          "node_design_api_db",
-          "node_impl_models_db"
-        ],
-        "extra_constraints": "入口固定为 app/main.py 并暴露 app 对象；请求响应字段与设计文档一致。",
-        "manual_agent_id": null,
-        "model_tier": "main",
-        "max_retries": 3,
-        "retry_count": 0,
-        "timeout_sec": 180,
-        "status": "PENDING",
-        "context_version": 1,
-        "row_version": 1,
-        "assigned_agent_id": null,
-        "critic_score": null,
-        "blocked_by_hitl": false,
-        "output_ref": null,
-        "hitl_reason": null
-      },
-      {
-        "node_id": "node_impl_borrow_return",
-        "title": "借书/还书状态流转与逾期标记实现",
-        "goal_description": "实现借书接口（校验库存、扣减副本数、库存为 0 时拒绝借阅）、还书接口（状态流转、重复还书报错、恢复库存）以及逾期标记逻辑与对应 REST 接口。（涉及核心代码文件 app/main.py）",
+        "node_id": "code_services",
+        "title": "业务服务层实现",
+        "goal_description": "在独立子模块 app/services.py 中实现图书 CRUD、借书/还书状态流转、库存副本数控制（借完拒绝）、重复还书报错与逾期标记的业务逻辑函数。",
         "required_tags": [
           "python",
           "coding",
           "algorithm"
         ],
         "aux_tags": [
-          "debug",
-          "api"
+          "edge-case"
         ],
         "preferred_role": "CoderAgent",
         "depends_on": [
-          "node_design_api_db",
-          "node_impl_models_db"
+          "design_api_db",
+          "code_models_db"
         ],
-        "extra_constraints": "借完拒绝与重复还书必须返回明确错误响应；状态流转需与设计文档一致。",
+        "extra_constraints": "仅修改 app/services.py，不修改 app/main.py；业务异常需可被 API 层映射为明确 HTTP 状态码。\n【精确接口契约】交付入口固定为 app/main.py（必须暴露 FastAPI 应用对象 app，所有测试通过 from app.main import app 与 TestClient(app) 调用；持久化使用 SQLite，内存库须配 check_same_thread=False 与 StaticPool，或使用临时文件 SQLite，禁止连接 MySQL）。必须严格实现以下 REST 路径与契约（路径名与字段名一字不差）：\n1. POST /books：JSON {\"title\": str, \"author\": str, \"isbn\": str, \"total_copies\": int}；成功返回 200 或 201，响应 JSON 至少含整数 `id` 与 `available_copies`（初始等于 total_copies）；支持 GET /books（返回图书 list）与 GET /books/{book_id}（不存在 404）。\n2. POST /borrow：JSON {\"book_id\": int, \"user_id\": str, \"days\": float = 14}（days 支持负数便于测试逾期，到期时间 due_ts = time.time() + days*86400）；成功返回 200，响应 JSON 含 `loan_id`（int）与 `id`（int，等于 loan_id）以及 `status`（值为 \"borrowed\"）；可借副本不足时返回 HTTP 409（不创建借阅记录、副本数不变），book_id 不存在返回 404；成功借出后 available_copies 减 1。\n3. POST /return：JSON {\"loan_id\": int}；成功返回 200 并将该书 available_copies 加 1，借阅状态置为 \"returned\"，响应 JSON 含 `status` 字段；重复还书返回 HTTP 400，loan_id 不存在返回 404。\n4. GET /loans：返回借阅记录 JSON 数组（支持可选查询参数 user_id 过滤）。每条记录至少含 `id`, `book_id`, `user_id`, `status`, `due_ts`；未归还且当前时间已超过 due_ts 的借阅记录，查询时 status 必须为 \"overdue\"（已归还记录保持 \"returned\"）。建表使用 books 与 loans 表；另生成 README.md 说明启动与接口。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
@@ -164,9 +101,40 @@
         "hitl_reason": null
       },
       {
-        "node_id": "node_test_api",
-        "title": "接口边界测试与验收验证",
-        "goal_description": "使用 FastAPI TestClient 编写并运行 pytest 测试，覆盖图书 CRUD、副本扣减、借完拒绝、重复还书报错、逾期标记等边界场景，输出客观验收结论与缺陷定位。（涉及核心代码文件 app/main.py）",
+        "node_id": "code_main_api",
+        "title": "FastAPI 入口与路由集成实现",
+        "goal_description": "在入口文件 app/main.py 中暴露 FastAPI 应用对象 app，集成 app/services.py 与 app/db.py，实现图书与借阅 CRUD、借书/还书及逾期标记 REST 接口，并完成异常到 HTTP 状态码的映射。",
+        "required_tags": [
+          "python",
+          "api",
+          "coding"
+        ],
+        "aux_tags": [
+          "architecture"
+        ],
+        "preferred_role": "CoderAgent",
+        "depends_on": [
+          "code_services"
+        ],
+        "extra_constraints": "输出完整 app/main.py；必须暴露 app 对象；不得与其它编码节点并行修改 app/main.py。\n【精确接口契约】交付入口固定为 app/main.py（必须暴露 FastAPI 应用对象 app，所有测试通过 from app.main import app 与 TestClient(app) 调用；持久化使用 SQLite，内存库须配 check_same_thread=False 与 StaticPool，或使用临时文件 SQLite，禁止连接 MySQL）。必须严格实现以下 REST 路径与契约（路径名与字段名一字不差）：\n1. POST /books：JSON {\"title\": str, \"author\": str, \"isbn\": str, \"total_copies\": int}；成功返回 200 或 201，响应 JSON 至少含整数 `id` 与 `available_copies`（初始等于 total_copies）；支持 GET /books（返回图书 list）与 GET /books/{book_id}（不存在 404）。\n2. POST /borrow：JSON {\"book_id\": int, \"user_id\": str, \"days\": float = 14}（days 支持负数便于测试逾期，到期时间 due_ts = time.time() + days*86400）；成功返回 200，响应 JSON 含 `loan_id`（int）与 `id`（int，等于 loan_id）以及 `status`（值为 \"borrowed\"）；可借副本不足时返回 HTTP 409（不创建借阅记录、副本数不变），book_id 不存在返回 404；成功借出后 available_copies 减 1。\n3. POST /return：JSON {\"loan_id\": int}；成功返回 200 并将该书 available_copies 加 1，借阅状态置为 \"returned\"，响应 JSON 含 `status` 字段；重复还书返回 HTTP 400，loan_id 不存在返回 404。\n4. GET /loans：返回借阅记录 JSON 数组（支持可选查询参数 user_id 过滤）。每条记录至少含 `id`, `book_id`, `user_id`, `status`, `due_ts`；未归还且当前时间已超过 due_ts 的借阅记录，查询时 status 必须为 \"overdue\"（已归还记录保持 \"returned\"）。建表使用 books 与 loans 表；另生成 README.md 说明启动与接口。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "test_api",
+        "title": "接口与边界测试验证",
+        "goal_description": "使用 pytest 与 FastAPI TestClient 编写并运行测试，覆盖图书 CRUD、副本扣减、借完拒绝、重复还书报错、借还状态流转与逾期标记等边界场景，输出客观验收结论与缺陷定位。",
         "required_tags": [
           "testing",
           "edge-case",
@@ -177,10 +145,11 @@
         ],
         "preferred_role": "TesterAgent",
         "depends_on": [
-          "node_impl_book_crud",
-          "node_impl_borrow_return"
+          "code_models_db",
+          "code_services",
+          "code_main_api"
         ],
-        "extra_constraints": "测试需在沙箱内可离线运行，使用 SQLite 内存或临时文件。",
+        "extra_constraints": "测试需在沙箱断网环境运行；使用 SQLite :memory: 或临时文件；重点验证副本扣减、借完拒绝、重复还书报错。\n【精确接口契约】交付入口固定为 app/main.py（必须暴露 FastAPI 应用对象 app，所有测试通过 from app.main import app 与 TestClient(app) 调用；持久化使用 SQLite，内存库须配 check_same_thread=False 与 StaticPool，或使用临时文件 SQLite，禁止连接 MySQL）。必须严格实现以下 REST 路径与契约（路径名与字段名一字不差）：\n1. POST /books：JSON {\"title\": str, \"author\": str, \"isbn\": str, \"total_copies\": int}；成功返回 200 或 201，响应 JSON 至少含整数 `id` 与 `available_copies`（初始等于 total_copies）；支持 GET /books（返回图书 list）与 GET /books/{book_id}（不存在 404）。\n2. POST /borrow：JSON {\"book_id\": int, \"user_id\": str, \"days\": float = 14}（days 支持负数便于测试逾期，到期时间 due_ts = time.time() + days*86400）；成功返回 200，响应 JSON 含 `loan_id`（int）与 `id`（int，等于 loan_id）以及 `status`（值为 \"borrowed\"）；可借副本不足时返回 HTTP 409（不创建借阅记录、副本数不变），book_id 不存在返回 404；成功借出后 available_copies 减 1。\n3. POST /return：JSON {\"loan_id\": int}；成功返回 200 并将该书 available_copies 加 1，借阅状态置为 \"returned\"，响应 JSON 含 `status` 字段；重复还书返回 HTTP 400，loan_id 不存在返回 404。\n4. GET /loans：返回借阅记录 JSON 数组（支持可选查询参数 user_id 过滤）。每条记录至少含 `id`, `book_id`, `user_id`, `status`, `due_ts`；未归还且当前时间已超过 due_ts 的借阅记录，查询时 status 必须为 \"overdue\"（已归还记录保持 \"returned\"）。建表使用 books 与 loans 表；另生成 README.md 说明启动与接口。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
@@ -196,9 +165,9 @@
         "hitl_reason": null
       },
       {
-        "node_id": "node_review_docs",
-        "title": "代码安全审查与工程文档汇总",
-        "goal_description": "审查实现代码的硬编码密钥、SQL 注入等安全规范问题，核对接口与设计一致性，撰写工程 README 报告，说明运行方式、接口清单与验收结论。",
+        "node_id": "review_docs",
+        "title": "代码审查与工程文档汇总",
+        "goal_description": "审查代码中的硬编码密钥、SQL 注入等安全规范问题，核对接口与设计一致性，并撰写工程 README 报告，说明启动方式、接口清单、数据模型与测试结论。",
         "required_tags": [
           "review",
           "security",
@@ -209,9 +178,9 @@
         ],
         "preferred_role": "DocReviewerAgent",
         "depends_on": [
-          "node_test_api"
+          "test_api"
         ],
-        "extra_constraints": "文档需明确 app/main.py 入口与 app 对象暴露方式。",
+        "extra_constraints": "输出 README 文档；如发现安全或接口一致性问题需在报告中明确列出。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,

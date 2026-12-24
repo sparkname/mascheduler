@@ -1,0 +1,15 @@
+{
+  "ok": true,
+  "checked": 271,
+  "total": 271,
+  "errors": [],
+  "generated_figures": [
+    "fig1",
+    "fig2",
+    "fig3",
+    "fig4",
+    "fig5",
+    "fig6",
+    "fig7"
+  ]
+}

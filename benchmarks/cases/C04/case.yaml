@@ -1,0 +1,50 @@
+id: C04
+case_id: C04
+title: 分布式定时任务调度器内核
+level: hard
+level_label: 复杂
+kind: module
+requirement: 用内存与 SQLite 持久化实现支持 Cron 表达式解析、任务分片租约锁、失败重试与执行日志查询的调度内核
+preferred_role_hints:
+- python
+- coding
+- algorithm
+expected_file: solution.py
+expected_signature: solution.py
+contract_prompt: "交付 solution.py，提供模块顶层函数与类：\n1. 顶层函数 next_cron_time(cron_expr: str,\
+  \ after_ts: float) -> float：标准 5 段 Cron（`分 时 日 月 周`），支持 `*`、单个非负整数、以及 `*/n` 步长语法（不支持逗号列表即可）。时间统一按\
+  \ UTC 计算（可用 datetime.fromtimestamp(ts, tz=timezone.utc)），返回**严格大于** after_ts 的下一个匹配的整分钟时刻\
+  \ epoch 秒（秒数为 0）。示例：`*/15 * * * *` 在 00:00:30 后下一次为 00:15:00；`0 9 * * *` 每天 UTC\
+  \ 09:00:00 触发。非法 Cron 格式抛 ValueError。\n2. 顶层类 SchedulerCore(db_path: str = ':memory:')（SQLite\
+  \ 存储租约与执行日志）：\n   - submit_job(job_key: str, cron_expr: str, shard_total: int =\
+  \ 1) -> int：校验 cron_expr 合法后注册任务返回 job_id (int)。\n   - acquire_lease(job_id: int,\
+  \ shard_id: int, worker_id: str, now: float, lease_seconds: float = 30.0) -> bool：任务分片租约锁：同一\
+  \ (job_id, shard_id) 在租约未过期（持有到期时刻 > now）时只能由一个 worker 持有；其他 worker 抢锁返回 False；持有\
+  \ worker 相同 worker_id 再次获取则续约并返回 True；当前 now 已超过原租约到期时刻（持有者宕机未续约）时，新 worker 可抢到返回\
+  \ True。到期时刻 = 获取时刻 + lease_seconds。\n   - release_lease(job_id: int, shard_id: int,\
+  \ worker_id: str) -> None：释放本 worker 持有的租约（非持有者可安全忽略）。\n   - record_execution(job_id:\
+  \ int, shard_id: int, status: str, ts: float, max_retries: int = 2, backoff_seconds:\
+  \ float = 10.0) -> dict：记录一条执行日志（status 为 'success' 或 'failed'），写入 SQLite 持久化表。计算该\
+  \ (job_id, shard_id) 自上次 success 或起始以来连续 failed 次数（含本次）：若本次 status=='failed' 且连续失败次数\
+  \ <= max_retries，返回 {\"log_id\": int, \"retry_scheduled\": True, \"next_retry_ts\"\
+  : ts + backoff_seconds}；否则（status=='success' 或超过 max_retries）返回 retry_scheduled=False\
+  \ 且 next_retry_ts=None。调用成功执行日志后连续失败计数重置为 0。\n   - query_logs(job_id: int, shard_id:\
+  \ int | None = None) -> list[dict]：按记录先后/时间升序返回日志列表，每条含 `job_id`, `shard_id`, `status`,\
+  \ `ts`。"
+score_threshold: 0.85
+score_weights:
+  pytest: 0.5
+  acceptance: 0.3
+  static: 0.2
+success_rule: CaseScore >= 0.85 and PytestPassRate > 0
+test_focus: 密封 pytest（test_case.py）+ 非 pytest 验收点（checks.py）+ AST 静态规则
+acceptance_rules:
+- type: entry_file
+  path: solution.py
+  min_bytes: 350
+- type: schema_tokens
+  tokens:
+  - leases
+  - next_cron_time
+  - acquire_lease
+  - query_logs

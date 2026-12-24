@@ -1,27 +1,28 @@
 {
   "case_id": "M05",
-  "frozen_at": "2026-12-24T13:39:54.493679+08:00",
+  "frozen_at": "2026-12-24T14:45:04.726568+08:00",
   "model": "deepseek-ai/DeepSeek-V4.1-Flash",
   "source": "Planner",
   "planner_attempts": 1,
-  "node_count": 7,
+  "node_count": 6,
   "dag": {
     "root_goal": "实现博客文章与评论 FastAPI 系统（app/main.py 暴露 app，SQLite 存储）：文章发布、草稿/发布状态流转、评论楼中楼回复（parent_id）与文章 comment_count 同步更新，草稿不可被公开接口访问。",
     "nodes": [
       {
-        "node_id": "node_requirements_plan",
-        "title": "需求拆解与验收要点规划",
-        "goal_description": "梳理需求中的核心实体（文章、评论）、状态流转规则（draft/published）、公开接口可见性约束（草稿不可公开访问）、评论楼中楼 parent_id 语义与 comment_count 同步规则，输出模块边界与验收要点清单，明确入口 app/main.py 暴露 app 对象、SQLite 内存或临时文件存储、断网可运行等工程约束。",
+        "node_id": "design_api_db",
+        "title": "接口与数据库设计",
+        "goal_description": "设计博客文章与评论系统的数据模型与 REST API 契约：输出 SQLite DDL（articles 表含 id/title/content/status/comment_count/created_at/updated_at，comments 表含 id/article_id/parent_id/content/created_at），明确文章创建、草稿/发布状态流转、公开列表/详情、评论新增/删除/楼中楼回复的路径、方法、请求响应字段与错误码；明确草稿对公开接口不可见的访问规则与 comment_count 同步规则。",
         "required_tags": [
-          "planning",
-          "decomposition"
-        ],
-        "aux_tags": [
+          "api",
+          "database",
           "architecture"
         ],
-        "preferred_role": "PlannerAgent",
+        "aux_tags": [
+          "planning"
+        ],
+        "preferred_role": "DesignerAgent",
         "depends_on": [],
-        "extra_constraints": "不编写具体测试代码，只输出验收要点与模块边界说明",
+        "extra_constraints": "字段命名采用 snake_case；SQLite 使用内存或临时文件，禁止依赖外部数据库；接口契约需覆盖 comment_count 在评论增删时的同步语义。\n【精确接口契约】交付 app/main.py 暴露 app（FastAPI + SQLite）。严格实现以下接口与契约：\n1. POST /posts：JSON {\"title\": str, \"content\": str} -> 200/201 返回 {\"id\": int, \"status\": \"draft\", \"comment_count\": 0, ...}。\n2. POST /posts/{post_id}/publish -> 200：将文章状态改为 \"published\"（不存在 404），返回更新后文章 dict。\n3. GET /posts/{post_id}：公开详情——若文章 status 不是 \"published\"（草稿）必须返回 404（草稿不可公开访问）；已发布返回 200，响应含 `id`, `title`, `content`, `status`, `comment_count` (int)。\n4. POST /posts/{post_id}/comments：JSON {\"author\": str, \"content\": str, \"parent_id\": int | None = None} -> 200/201 返回含整数 `id` 与 `parent_id` 的 dict；post_id 不存在返回 404；若 parent_id 非 None 但该父评论不属于该文章（或不存在）返回 HTTP 400。评论创建成功后文章 comment_count +1。\n5. GET /posts/{post_id}/comments -> 200 返回该文章全部现存评论数组（含 id, parent_id, content）。\n6. DELETE /comments/{comment_id} -> 200：删除该评论并级联删除其所有子回复（后代回复一并删除），随后该文章 comment_count 必须精确等于 GET 评论列表的当前长度；comment_id 不存在返回 404。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
@@ -37,52 +38,22 @@
         "hitl_reason": null
       },
       {
-        "node_id": "node_design_api_db",
-        "title": "接口与数据库设计",
-        "goal_description": "设计 SQLite 表结构（articles、comments）与 REST API 契约：文章创建/更新/发布/草稿切换/列表/详情/删除，评论创建（支持 parent_id 楼中楼）/删除/列表；明确草稿在公开列表与详情接口中不可见（返回 404 或过滤），明确评论增删时 articles.comment_count 的同步更新策略（含父评论删除时子评论处理规则）。输出接口路径、方法、请求响应字段与 SQL DDL。",
+        "node_id": "code_models_db",
+        "title": "数据层与业务服务模块实现",
+        "goal_description": "在独立子模块 app/db.py 与 app/services.py 中实现 SQLite 连接管理、建表初始化、文章与评论的 CRUD 业务逻辑：文章创建与状态流转（draft/published）、公开查询过滤草稿、评论创建（支持 parent_id 楼中楼回复并校验父评论属于同一文章）、评论删除（含级联处理子回复）以及每次评论增删后同步更新 articles.comment_count。",
         "required_tags": [
-          "api",
+          "python",
+          "coding",
           "database"
         ],
         "aux_tags": [
-          "architecture"
-        ],
-        "preferred_role": "DesignerAgent",
-        "depends_on": [
-          "node_requirements_plan"
-        ],
-        "extra_constraints": "字段命名采用 snake_case；数据库使用 SQLite 内存或临时文件，禁止依赖外部 MySQL；兼容 Python 3.11 与 FastAPI TestClient",
-        "manual_agent_id": null,
-        "model_tier": "main",
-        "max_retries": 3,
-        "retry_count": 0,
-        "timeout_sec": 180,
-        "status": "PENDING",
-        "context_version": 1,
-        "row_version": 1,
-        "assigned_agent_id": null,
-        "critic_score": null,
-        "blocked_by_hitl": false,
-        "output_ref": null,
-        "hitl_reason": null
-      },
-      {
-        "node_id": "node_impl_models_db",
-        "title": "数据模型与数据库层实现",
-        "goal_description": "实现 SQLite 连接管理、建表初始化（articles、comments 表，含 parent_id 外键与 comment_count 字段）以及数据访问层函数，支持文章与评论的增删改查、状态字段读写与 comment_count 原子更新，确保应用启动时自动建表且可在内存或临时文件数据库下运行。（涉及核心代码文件 app/main.py）",
-        "required_tags": [
-          "python",
-          "database",
-          "coding"
-        ],
-        "aux_tags": [
-          "coding"
+          "algorithm"
         ],
         "preferred_role": "CoderAgent",
         "depends_on": [
-          "node_design_api_db"
+          "design_api_db"
         ],
-        "extra_constraints": "使用参数化 SQL 防止注入；不硬编码密钥；数据库路径可通过环境变量或默认临时文件配置",
+        "extra_constraints": "仅修改 app/db.py 与 app/services.py，不得修改 app/main.py；使用参数化 SQL 防止注入；comment_count 更新需与评论增删在同一事务内完成。\n【精确接口契约】交付 app/main.py 暴露 app（FastAPI + SQLite）。严格实现以下接口与契约：\n1. POST /posts：JSON {\"title\": str, \"content\": str} -> 200/201 返回 {\"id\": int, \"status\": \"draft\", \"comment_count\": 0, ...}。\n2. POST /posts/{post_id}/publish -> 200：将文章状态改为 \"published\"（不存在 404），返回更新后文章 dict。\n3. GET /posts/{post_id}：公开详情——若文章 status 不是 \"published\"（草稿）必须返回 404（草稿不可公开访问）；已发布返回 200，响应含 `id`, `title`, `content`, `status`, `comment_count` (int)。\n4. POST /posts/{post_id}/comments：JSON {\"author\": str, \"content\": str, \"parent_id\": int | None = None} -> 200/201 返回含整数 `id` 与 `parent_id` 的 dict；post_id 不存在返回 404；若 parent_id 非 None 但该父评论不属于该文章（或不存在）返回 HTTP 400。评论创建成功后文章 comment_count +1。\n5. GET /posts/{post_id}/comments -> 200 返回该文章全部现存评论数组（含 id, parent_id, content）。\n6. DELETE /comments/{comment_id} -> 200：删除该评论并级联删除其所有子回复（后代回复一并删除），随后该文章 comment_count 必须精确等于 GET 评论列表的当前长度；comment_id 不存在返回 404。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
@@ -98,23 +69,23 @@
         "hitl_reason": null
       },
       {
-        "node_id": "node_impl_articles_api",
-        "title": "文章接口与状态流转实现",
-        "goal_description": "在 app/main.py 中实现 FastAPI 应用对象 app 及文章相关路由：创建文章（默认草稿）、更新文章、草稿与发布状态流转、公开文章列表与详情（草稿不可被公开接口访问）、删除文章；请求响应模型与设计契约一致。",
+        "node_id": "code_schemas",
+        "title": "Pydantic 模型与校验模块实现",
+        "goal_description": "在独立子模块 app/schemas.py 中实现文章与评论的 Pydantic 请求/响应模型（ArticleCreate、ArticleUpdate、ArticleOut、CommentCreate、CommentOut 等），包含状态枚举校验、必填字段校验与 parent_id 可选字段定义，供入口文件与业务层复用。",
         "required_tags": [
           "python",
-          "api",
-          "coding"
+          "coding",
+          "api"
         ],
         "aux_tags": [
-          "coding"
+          "edge-case"
         ],
         "preferred_role": "CoderAgent",
         "depends_on": [
-          "node_design_api_db",
-          "node_impl_models_db"
+          "design_api_db",
+          "code_models_db"
         ],
-        "extra_constraints": "app/main.py 必须暴露名为 app 的 FastAPI 实例；草稿访问公开接口返回 404；不依赖外部网络服务",
+        "extra_constraints": "仅修改 app/schemas.py；兼容 Python 3.11 与 Pydantic v2；字段命名与设计契约一致。\n【精确接口契约】交付 app/main.py 暴露 app（FastAPI + SQLite）。严格实现以下接口与契约：\n1. POST /posts：JSON {\"title\": str, \"content\": str} -> 200/201 返回 {\"id\": int, \"status\": \"draft\", \"comment_count\": 0, ...}。\n2. POST /posts/{post_id}/publish -> 200：将文章状态改为 \"published\"（不存在 404），返回更新后文章 dict。\n3. GET /posts/{post_id}：公开详情——若文章 status 不是 \"published\"（草稿）必须返回 404（草稿不可公开访问）；已发布返回 200，响应含 `id`, `title`, `content`, `status`, `comment_count` (int)。\n4. POST /posts/{post_id}/comments：JSON {\"author\": str, \"content\": str, \"parent_id\": int | None = None} -> 200/201 返回含整数 `id` 与 `parent_id` 的 dict；post_id 不存在返回 404；若 parent_id 非 None 但该父评论不属于该文章（或不存在）返回 HTTP 400。评论创建成功后文章 comment_count +1。\n5. GET /posts/{post_id}/comments -> 200 返回该文章全部现存评论数组（含 id, parent_id, content）。\n6. DELETE /comments/{comment_id} -> 200：删除该评论并级联删除其所有子回复（后代回复一并删除），随后该文章 comment_count 必须精确等于 GET 评论列表的当前长度；comment_id 不存在返回 404。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
@@ -130,23 +101,23 @@
         "hitl_reason": null
       },
       {
-        "node_id": "node_impl_comments_api",
-        "title": "评论楼中楼与计数同步实现",
-        "goal_description": "在 app/main.py 中实现评论相关路由：创建评论（支持 parent_id 楼中楼回复，校验父评论存在且属于同一文章）、删除评论（按设计规则处理子评论）、查询文章评论列表；评论创建与删除时同步更新对应文章的 comment_count，保证计数与评论表一致。",
+        "node_id": "code_main_app",
+        "title": "FastAPI 入口集成实现",
+        "goal_description": "在 app/main.py 中集成 app/db.py、app/services.py、app/schemas.py，暴露 FastAPI 应用对象 app，注册文章创建、草稿/发布状态流转、公开文章列表与详情、评论新增/删除/楼中楼回复等路由；确保公开接口对草稿返回 404 或 403 不可访问，评论增删后响应中的 comment_count 与数据库一致。",
         "required_tags": [
           "python",
-          "api",
-          "coding"
+          "coding",
+          "api"
         ],
         "aux_tags": [
-          "coding"
+          "debug"
         ],
         "preferred_role": "CoderAgent",
         "depends_on": [
-          "node_design_api_db",
-          "node_impl_models_db"
+          "code_models_db",
+          "code_schemas"
         ],
-        "extra_constraints": "comment_count 更新需与评论增删在同一事务内完成；草稿文章的评论接口按设计约束处理",
+        "extra_constraints": "必须输出完整可运行的 app/main.py 并暴露 app 对象；数据库使用 SQLite 内存或临时文件；不得硬编码密钥；启动时自动建表。\n【精确接口契约】交付 app/main.py 暴露 app（FastAPI + SQLite）。严格实现以下接口与契约：\n1. POST /posts：JSON {\"title\": str, \"content\": str} -> 200/201 返回 {\"id\": int, \"status\": \"draft\", \"comment_count\": 0, ...}。\n2. POST /posts/{post_id}/publish -> 200：将文章状态改为 \"published\"（不存在 404），返回更新后文章 dict。\n3. GET /posts/{post_id}：公开详情——若文章 status 不是 \"published\"（草稿）必须返回 404（草稿不可公开访问）；已发布返回 200，响应含 `id`, `title`, `content`, `status`, `comment_count` (int)。\n4. POST /posts/{post_id}/comments：JSON {\"author\": str, \"content\": str, \"parent_id\": int | None = None} -> 200/201 返回含整数 `id` 与 `parent_id` 的 dict；post_id 不存在返回 404；若 parent_id 非 None 但该父评论不属于该文章（或不存在）返回 HTTP 400。评论创建成功后文章 comment_count +1。\n5. GET /posts/{post_id}/comments -> 200 返回该文章全部现存评论数组（含 id, parent_id, content）。\n6. DELETE /comments/{comment_id} -> 200：删除该评论并级联删除其所有子回复（后代回复一并删除），随后该文章 comment_count 必须精确等于 GET 评论列表的当前长度；comment_id 不存在返回 404。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
@@ -162,9 +133,9 @@
         "hitl_reason": null
       },
       {
-        "node_id": "node_test_acceptance",
-        "title": "边界单元测试与验收验证",
-        "goal_description": "使用 FastAPI TestClient 编写并运行 pytest 测试，覆盖：文章发布与草稿/发布状态流转、草稿不可被公开列表与详情接口访问、评论创建与删除后 comment_count 同步、楼中楼 parent_id 回复与非法 parent_id 边界、删除评论对计数的影响等场景，输出客观验收结论与缺陷定位。（涉及核心代码文件 app/main.py）",
+        "node_id": "test_api_flow",
+        "title": "接口与边界测试验证",
+        "goal_description": "编写 pytest 测试并使用 TestClient 验证：文章发布与草稿/发布状态流转、草稿不可被公开列表与详情接口访问、评论新增与删除后 comment_count 同步更新、楼中楼 parent_id 回复与非法 parent_id 边界、删除父评论后的子回复处理；在沙箱运行 pytest 并给出客观验收结论与缺陷定位。",
         "required_tags": [
           "testing",
           "edge-case",
@@ -175,10 +146,11 @@
         ],
         "preferred_role": "TesterAgent",
         "depends_on": [
-          "node_impl_articles_api",
-          "node_impl_comments_api"
+          "code_main_app",
+          "code_models_db",
+          "code_schemas"
         ],
-        "extra_constraints": "测试使用 SQLite 内存或临时文件，断网可运行；发现缺陷需给出具体定位信息",
+        "extra_constraints": "测试使用临时 SQLite 文件或内存库，断网可运行；覆盖 comment_count 同步与草稿不可公开访问两个重点方向。\n【精确接口契约】交付 app/main.py 暴露 app（FastAPI + SQLite）。严格实现以下接口与契约：\n1. POST /posts：JSON {\"title\": str, \"content\": str} -> 200/201 返回 {\"id\": int, \"status\": \"draft\", \"comment_count\": 0, ...}。\n2. POST /posts/{post_id}/publish -> 200：将文章状态改为 \"published\"（不存在 404），返回更新后文章 dict。\n3. GET /posts/{post_id}：公开详情——若文章 status 不是 \"published\"（草稿）必须返回 404（草稿不可公开访问）；已发布返回 200，响应含 `id`, `title`, `content`, `status`, `comment_count` (int)。\n4. POST /posts/{post_id}/comments：JSON {\"author\": str, \"content\": str, \"parent_id\": int | None = None} -> 200/201 返回含整数 `id` 与 `parent_id` 的 dict；post_id 不存在返回 404；若 parent_id 非 None 但该父评论不属于该文章（或不存在）返回 HTTP 400。评论创建成功后文章 comment_count +1。\n5. GET /posts/{post_id}/comments -> 200 返回该文章全部现存评论数组（含 id, parent_id, content）。\n6. DELETE /comments/{comment_id} -> 200：删除该评论并级联删除其所有子回复（后代回复一并删除），随后该文章 comment_count 必须精确等于 GET 评论列表的当前长度；comment_id 不存在返回 404。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
@@ -194,9 +166,9 @@
         "hitl_reason": null
       },
       {
-        "node_id": "node_review_docs",
-        "title": "代码审查与工程文档汇总",
-        "goal_description": "审查 app/main.py 及数据层代码的安全与规范问题（SQL 注入、硬编码密钥、异常处理、事务一致性），核对接口与设计契约一致性，撰写工程 README 报告，说明运行方式、接口清单、状态流转与 comment_count 同步机制及测试结论。",
+        "node_id": "review_and_docs",
+        "title": "代码审查与工程文档",
+        "goal_description": "审查 app/main.py、app/db.py、app/services.py、app/schemas.py 的安全与规范问题（SQL 注入、硬编码密钥、异常处理、草稿访问控制），并撰写工程 README 报告，说明接口清单、数据模型、运行方式与测试结论。",
         "required_tags": [
           "review",
           "security",
@@ -207,9 +179,9 @@
         ],
         "preferred_role": "DocReviewerAgent",
         "depends_on": [
-          "node_test_acceptance"
+          "test_api_flow"
         ],
-        "extra_constraints": "输出 Markdown 格式 README；如发现严重缺陷需在报告中明确列出",
+        "extra_constraints": "输出 README.md；审查结论需明确列出发现的问题与修复建议。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,

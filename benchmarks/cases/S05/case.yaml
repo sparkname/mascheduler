@@ -1,0 +1,45 @@
+id: S05
+case_id: S05
+title: 日志统计解析器
+level: easy
+level_label: 简单
+kind: module
+requirement: 编写解析 Nginx 风格访问日志的脚本，统计状态码分布、Top-N 接口路径与平均响应耗时
+preferred_role_hints:
+- python
+- coding
+- algorithm
+expected_file: solution.py
+expected_signature: solution.py
+contract_prompt: '交付 solution.py，顶层定义函数 parse_access_logs(lines: list[str]) -> dict。输入行格式（空格分隔，时间方括号内可含空格）：ip
+  - user [10/Oct/2024:13:55:36 +0000] "METHOD /path?query HTTP/1.1" status bytes "ref"
+  "ua" latency_ms
+
+  即行尾依次为：整数状态码 status、字节数 bytes（整数或 ''-''）、可选两段引号字段、以及最后一个字段为浮点/整数响应耗时 latency_ms（单位毫秒）。解析要求：正则提取双引号请求串
+  `"..."`，取请求方法后的第一个 token 作为路径，并去掉 `?` 及之后的查询字符串；状态码取请求引号闭合后的第一个整数 token；latency_ms
+  取整行最后一个非空 token 解析为 float。空行、纯空白行、格式不合法或缺字段/状态码非数字/耗时非数字的脏行一律跳过，不计入任何统计。返回 dict
+  固定三个键：
+
+  1) `status_counts`：dict[int, int]，键为 int 型状态码，值为出现次数；
+
+  2) `top_paths`：list[tuple[str, int]]，出现次数最多的前 10 个路径 [(path, count), ...]，按次数降序、次数相同时按路径字符串字典序升序；
+
+  3) `avg_latency_ms`：float，所有有效行 latency_ms 的算术平均值四舍五入保留 2 位小数；若没有任何有效行则返回 0.0，status_counts
+  为 {}，top_paths 为 []。'
+score_threshold: 0.85
+score_weights:
+  pytest: 0.5
+  acceptance: 0.3
+  static: 0.2
+success_rule: CaseScore >= 0.85 and PytestPassRate > 0
+test_focus: 密封 pytest（test_case.py）+ 非 pytest 验收点（checks.py）+ AST 静态规则
+acceptance_rules:
+- type: entry_file
+  path: solution.py
+  min_bytes: 120
+- type: schema_tokens
+  name: 返回结构与状态统计字段
+  tokens:
+  - status_counts
+  - top_paths
+  - avg_latency_ms

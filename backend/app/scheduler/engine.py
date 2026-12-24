@@ -296,6 +296,7 @@ class SchedulerEngine:
             slot_manager=self.slot_manager,
             reputation_tracker=self.rep_tracker,
             weights_override=cfg.get("weights_override"),
+            theta_cap=cfg.get("theta_cap_override"),
         )
         rt.initialized = True
         if rt.t0_monotonic == 0:

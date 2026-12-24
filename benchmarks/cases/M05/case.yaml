@@ -1,0 +1,61 @@
+id: M05
+case_id: M05
+title: 博客文章与评论系统
+level: medium
+level_label: 中等
+kind: fastapi
+requirement: 实现文章发布、草稿/发布状态、评论楼中楼回复与文章评论计数同步更新
+preferred_role_hints:
+- api
+- database
+- python
+expected_file: app/main.py
+expected_signature: 'app/main.py -> app: FastAPI'
+contract_prompt: '交付 app/main.py 暴露 app（FastAPI + SQLite）。严格实现以下接口与契约：
+
+  1. POST /posts：JSON {"title": str, "content": str} -> 200/201 返回 {"id": int, "status":
+  "draft", "comment_count": 0, ...}。
+
+  2. POST /posts/{post_id}/publish -> 200：将文章状态改为 "published"（不存在 404），返回更新后文章 dict。
+
+  3. GET /posts/{post_id}：公开详情——若文章 status 不是 "published"（草稿）必须返回 404（草稿不可公开访问）；已发布返回
+  200，响应含 `id`, `title`, `content`, `status`, `comment_count` (int)。
+
+  4. POST /posts/{post_id}/comments：JSON {"author": str, "content": str, "parent_id":
+  int | None = None} -> 200/201 返回含整数 `id` 与 `parent_id` 的 dict；post_id 不存在返回 404；若
+  parent_id 非 None 但该父评论不属于该文章（或不存在）返回 HTTP 400。评论创建成功后文章 comment_count +1。
+
+  5. GET /posts/{post_id}/comments -> 200 返回该文章全部现存评论数组（含 id, parent_id, content）。
+
+  6. DELETE /comments/{comment_id} -> 200：删除该评论并级联删除其所有子回复（后代回复一并删除），随后该文章 comment_count
+  必须精确等于 GET 评论列表的当前长度；comment_id 不存在返回 404。'
+score_threshold: 0.85
+score_weights:
+  pytest: 0.5
+  acceptance: 0.3
+  static: 0.2
+success_rule: CaseScore >= 0.85 and PytestPassRate > 0
+test_focus: 密封 pytest（test_case.py）+ 非 pytest 验收点（checks.py）+ AST 静态规则
+acceptance_rules:
+- type: entry_file
+  path: app/main.py
+  min_bytes: 300
+- type: openapi_paths
+  name: OpenAPI 声明文章与评论路由
+  routes:
+  - - POST
+    - /posts
+  - - POST
+    - /posts/{post_id}/publish
+  - - POST
+    - /posts/{post_id}/comments
+  - - GET
+    - /posts/{post_id}/comments
+  - - DELETE
+    - /comments/{comment_id}
+- type: schema_tokens
+  tokens:
+  - posts
+  - comments
+  - comment_count
+  - parent_id

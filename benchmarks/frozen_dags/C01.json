@@ -1,17 +1,17 @@
 {
   "case_id": "C01",
-  "frozen_at": "2026-12-24T13:40:00.754068+08:00",
+  "frozen_at": "2026-12-24T14:45:04.751768+08:00",
   "model": "deepseek-ai/DeepSeek-V4.1-Flash",
   "source": "Planner",
   "planner_attempts": 1,
-  "node_count": 6,
+  "node_count": 10,
   "dag": {
     "root_goal": "实现完整短链 FastAPI Web 服务（app/main.py 暴露 app，SQLite 存储）：短码生成、302 跳转接口、按访问者 IP 滑动窗口限流（超限返回 429）、点击量统计查询接口与限流阈值配置接口。",
     "nodes": [
       {
-        "node_id": "plan_requirements",
-        "title": "需求拆解与验收口径规划",
-        "goal_description": "梳理短链服务的全部功能点与验收口径：短码生成规则、302 跳转语义、按访问者 IP 的滑动窗口限流（超限 429）、点击量统计查询、限流阈值配置接口；明确 app/main.py 暴露 FastAPI 对象 app、SQLite 内存或临时文件存储、沙箱断网无外部依赖等硬约束，输出任务边界与模块划分清单。",
+        "node_id": "node_requirements_plan",
+        "title": "需求分析与模块边界规划",
+        "goal_description": "梳理短链服务的全部功能需求：短码生成规则、302 跳转、按访问者 IP 的滑动窗口限流（超限 429）、点击量统计查询、限流阈值配置接口；明确模块边界（入口 app/main.py、限流子模块 app/ratelimit.py、存储与业务子模块 app/store.py、配置子模块 app/config.py），输出任务拆解与接口清单草案。",
         "required_tags": [
           "planning",
           "decomposition"
@@ -21,7 +21,7 @@
         ],
         "preferred_role": "PlannerAgent",
         "depends_on": [],
-        "extra_constraints": "不得引入 MySQL 等外部服务依赖；明确各接口的输入输出与错误码约定",
+        "extra_constraints": "仅输出规划文档，不写业务代码；明确各子模块文件路径与职责边界。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
@@ -37,9 +37,9 @@
         "hitl_reason": null
       },
       {
-        "node_id": "design_api_db",
-        "title": "接口契约与 SQLite 表结构设计",
-        "goal_description": "输出接口文档与数据库设计：定义短码生成接口、302 跳转接口、点击量统计查询接口、限流阈值配置接口的路径/方法/请求响应字段与错误码（含 429 响应体）；设计 SQLite 表结构 DDL（短链映射表、点击记录/计数表、限流配置表），说明滑动窗口限流的数据结构与模块边界。",
+        "node_id": "node_api_db_design",
+        "title": "接口与数据库设计",
+        "goal_description": "设计 REST API：POST /shorten（生成短码，返回短码与短链）、GET /{code}（302 跳转并记录点击）、GET /stats/{code}（点击量统计查询）、GET/PUT /config/ratelimit（限流阈值配置查询与更新）；输出请求响应字段定义、状态码约定（302/404/429/200）与 SQLite 表结构 DDL（短链表、点击记录表、限流配置表），并说明滑动窗口限流算法与存储结构。",
         "required_tags": [
           "api",
           "database"
@@ -49,9 +49,9 @@
         ],
         "preferred_role": "DesignerAgent",
         "depends_on": [
-          "plan_requirements"
+          "node_requirements_plan"
         ],
-        "extra_constraints": "字段命名采用 snake_case；SQLite 使用内存或临时文件；限流窗口参数可配置",
+        "extra_constraints": "字段命名采用 snake_case；SQLite 使用内存或临时文件，禁止依赖外部数据库；限流窗口参数（窗口秒数、最大请求数）需可配置。\n【精确接口契约】交付 app/main.py 暴露 app（FastAPI + SQLite，内存库须 StaticPool + check_same_thread=False 或临时文件 SQLite）。路由请直接用 @app.post / @app.get 装饰器声明，不要用单一 catch-all 路由。严格实现以下接口：\n1. POST /links：JSON {\"url\": str}（可加可选 expire_seconds 参数）-> 200/201 返回 JSON 含 `code`（非空字符串短码）。\n2. GET /{code}：短码存在则执行点击统计 clicks+1 并返回 HTTP 302（响应头 `Location` 等于原始 url）；短码不存在返回 404。注意：限流针对此跳转接口按访客 IP 生效，访客 IP 优先取请求头 `X-Client-IP`（若有），否则取 request.client.host。按请求到达滑动窗口计数：窗口内前 max_requests 次请求放行（短码存在则 302，不存在的短码不计点击），第 max_requests+1 次起返回 HTTP 429。不同访客 IP 的限流计数相互独立。\n3. GET /links/{code}/stats -> 200：返回 JSON {\"code\": code, \"clicks\": int}（clicks 为成功 302 跳转的次数；被限流 429 或 404 不增加点击；新创建未跳转时 clicks 为 0；短码不存在返回 404）。\n4. POST /config/rate-limit：JSON {\"window_seconds\": float, \"max_requests\": int} -> 200，更新限流窗口与最大请求数并清空旧限流计数（方便配置立即生效），返回含 `ok`（True）或配置的 JSON。\n默认限流参数建议 window_seconds=60, max_requests=100。README.md 写明 uvicorn 启动命令与接口列表。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
@@ -67,22 +67,115 @@
         "hitl_reason": null
       },
       {
-        "node_id": "code_core_service",
-        "title": "短链核心服务与 SQLite 存储实现",
-        "goal_description": "实现 app/main.py 中暴露的 FastAPI 应用对象 app 及核心业务层：SQLite 连接与建表初始化、短码生成（唯一性保证与冲突重试）、短链创建与查询、点击量原子累加与统计查询逻辑，输出可导入的 Python 源码与依赖说明。",
+        "node_id": "node_ratelimit_module",
+        "title": "滑动窗口限流子模块实现",
+        "goal_description": "编写独立子模块 app/ratelimit.py：实现按访问者 IP 的滑动窗口限流器（基于时间戳队列或计数分桶），提供 allow(ip) 判定、窗口参数动态更新接口与线程安全保护，超限时返回可识别的拒绝结果；不修改 app/main.py。",
+        "required_tags": [
+          "python",
+          "algorithm"
+        ],
+        "aux_tags": [
+          "coding"
+        ],
+        "preferred_role": "CoderAgent",
+        "depends_on": [
+          "node_api_db_design"
+        ],
+        "extra_constraints": "仅写入 app/ratelimit.py；纯标准库实现，无第三方依赖；窗口与阈值可运行时更新。\n【精确接口契约】交付 app/main.py 暴露 app（FastAPI + SQLite，内存库须 StaticPool + check_same_thread=False 或临时文件 SQLite）。路由请直接用 @app.post / @app.get 装饰器声明，不要用单一 catch-all 路由。严格实现以下接口：\n1. POST /links：JSON {\"url\": str}（可加可选 expire_seconds 参数）-> 200/201 返回 JSON 含 `code`（非空字符串短码）。\n2. GET /{code}：短码存在则执行点击统计 clicks+1 并返回 HTTP 302（响应头 `Location` 等于原始 url）；短码不存在返回 404。注意：限流针对此跳转接口按访客 IP 生效，访客 IP 优先取请求头 `X-Client-IP`（若有），否则取 request.client.host。按请求到达滑动窗口计数：窗口内前 max_requests 次请求放行（短码存在则 302，不存在的短码不计点击），第 max_requests+1 次起返回 HTTP 429。不同访客 IP 的限流计数相互独立。\n3. GET /links/{code}/stats -> 200：返回 JSON {\"code\": code, \"clicks\": int}（clicks 为成功 302 跳转的次数；被限流 429 或 404 不增加点击；新创建未跳转时 clicks 为 0；短码不存在返回 404）。\n4. POST /config/rate-limit：JSON {\"window_seconds\": float, \"max_requests\": int} -> 200，更新限流窗口与最大请求数并清空旧限流计数（方便配置立即生效），返回含 `ok`（True）或配置的 JSON。\n默认限流参数建议 window_seconds=60, max_requests=100。README.md 写明 uvicorn 启动命令与接口列表。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_store_module",
+        "title": "SQLite 存储与短码生成子模块实现",
+        "goal_description": "编写独立子模块 app/store.py：封装 SQLite 连接与建表（短链表、点击记录表、限流配置表），实现短码生成（唯一性校验、冲突重试）、短码到目标 URL 的写入与查询、点击记录写入与点击量统计查询、限流阈值配置的读取与更新；不修改 app/main.py。",
+        "required_tags": [
+          "python",
+          "database"
+        ],
+        "aux_tags": [
+          "coding"
+        ],
+        "preferred_role": "CoderAgent",
+        "depends_on": [
+          "node_api_db_design",
+          "node_ratelimit_module"
+        ],
+        "extra_constraints": "仅写入 app/store.py；使用 sqlite3 标准库，参数化查询防注入；支持内存或临时文件数据库路径注入。\n【精确接口契约】交付 app/main.py 暴露 app（FastAPI + SQLite，内存库须 StaticPool + check_same_thread=False 或临时文件 SQLite）。路由请直接用 @app.post / @app.get 装饰器声明，不要用单一 catch-all 路由。严格实现以下接口：\n1. POST /links：JSON {\"url\": str}（可加可选 expire_seconds 参数）-> 200/201 返回 JSON 含 `code`（非空字符串短码）。\n2. GET /{code}：短码存在则执行点击统计 clicks+1 并返回 HTTP 302（响应头 `Location` 等于原始 url）；短码不存在返回 404。注意：限流针对此跳转接口按访客 IP 生效，访客 IP 优先取请求头 `X-Client-IP`（若有），否则取 request.client.host。按请求到达滑动窗口计数：窗口内前 max_requests 次请求放行（短码存在则 302，不存在的短码不计点击），第 max_requests+1 次起返回 HTTP 429。不同访客 IP 的限流计数相互独立。\n3. GET /links/{code}/stats -> 200：返回 JSON {\"code\": code, \"clicks\": int}（clicks 为成功 302 跳转的次数；被限流 429 或 404 不增加点击；新创建未跳转时 clicks 为 0；短码不存在返回 404）。\n4. POST /config/rate-limit：JSON {\"window_seconds\": float, \"max_requests\": int} -> 200，更新限流窗口与最大请求数并清空旧限流计数（方便配置立即生效），返回含 `ok`（True）或配置的 JSON。\n默认限流参数建议 window_seconds=60, max_requests=100。README.md 写明 uvicorn 启动命令与接口列表。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_main_integration",
+        "title": "FastAPI 入口集成实现",
+        "goal_description": "编写完整入口文件 app/main.py：暴露 FastAPI 应用对象 app，集成 app/store.py 与 app/ratelimit.py，实现 POST /shorten、GET /{code}（302 跳转并记录点击）、GET /stats/{code}、GET/PUT /config/ratelimit 接口；跳转接口在限流超限时返回 429，短码不存在返回 404；输出完整可运行的 app/main.py。",
+        "required_tags": [
+          "python",
+          "coding",
+          "api"
+        ],
+        "aux_tags": [
+          "debug"
+        ],
+        "preferred_role": "CoderAgent",
+        "depends_on": [
+          "node_ratelimit_module",
+          "node_store_module"
+        ],
+        "extra_constraints": "必须输出完整 app/main.py 且暴露 app 对象；SQLite 使用内存或临时文件；不得硬编码密钥；依赖上游两个子模块的接口约定。\n【精确接口契约】交付 app/main.py 暴露 app（FastAPI + SQLite，内存库须 StaticPool + check_same_thread=False 或临时文件 SQLite）。路由请直接用 @app.post / @app.get 装饰器声明，不要用单一 catch-all 路由。严格实现以下接口：\n1. POST /links：JSON {\"url\": str}（可加可选 expire_seconds 参数）-> 200/201 返回 JSON 含 `code`（非空字符串短码）。\n2. GET /{code}：短码存在则执行点击统计 clicks+1 并返回 HTTP 302（响应头 `Location` 等于原始 url）；短码不存在返回 404。注意：限流针对此跳转接口按访客 IP 生效，访客 IP 优先取请求头 `X-Client-IP`（若有），否则取 request.client.host。按请求到达滑动窗口计数：窗口内前 max_requests 次请求放行（短码存在则 302，不存在的短码不计点击），第 max_requests+1 次起返回 HTTP 429。不同访客 IP 的限流计数相互独立。\n3. GET /links/{code}/stats -> 200：返回 JSON {\"code\": code, \"clicks\": int}（clicks 为成功 302 跳转的次数；被限流 429 或 404 不增加点击；新创建未跳转时 clicks 为 0；短码不存在返回 404）。\n4. POST /config/rate-limit：JSON {\"window_seconds\": float, \"max_requests\": int} -> 200，更新限流窗口与最大请求数并清空旧限流计数（方便配置立即生效），返回含 `ok`（True）或配置的 JSON。\n默认限流参数建议 window_seconds=60, max_requests=100。README.md 写明 uvicorn 启动命令与接口列表。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_main_refine",
+        "title": "入口文件完善与边界处理",
+        "goal_description": "在 node_main_integration 输出的完整 app/main.py 基础上完善：补齐请求体校验（非法 URL、空短码）、限流配置参数校验（窗口秒数与阈值必须为正整数）、点击统计接口对不存在短码的 404 处理、限流器与配置更新的联动，并输出最终完整 app/main.py。",
         "required_tags": [
           "python",
           "coding"
         ],
         "aux_tags": [
-          "database",
-          "algorithm"
+          "edge-case",
+          "debug"
         ],
         "preferred_role": "CoderAgent",
         "depends_on": [
-          "design_api_db"
+          "node_main_integration"
         ],
-        "extra_constraints": "入口固定为 app/main.py 且必须暴露 app 对象；仅使用标准库 sqlite3 与 FastAPI 依赖，禁止外部网络访问",
+        "extra_constraints": "串行修改同一入口文件 app/main.py，必须输出完整入口文件；保持 app 对象与既有接口路径不变。\n【精确接口契约】交付 app/main.py 暴露 app（FastAPI + SQLite，内存库须 StaticPool + check_same_thread=False 或临时文件 SQLite）。路由请直接用 @app.post / @app.get 装饰器声明，不要用单一 catch-all 路由。严格实现以下接口：\n1. POST /links：JSON {\"url\": str}（可加可选 expire_seconds 参数）-> 200/201 返回 JSON 含 `code`（非空字符串短码）。\n2. GET /{code}：短码存在则执行点击统计 clicks+1 并返回 HTTP 302（响应头 `Location` 等于原始 url）；短码不存在返回 404。注意：限流针对此跳转接口按访客 IP 生效，访客 IP 优先取请求头 `X-Client-IP`（若有），否则取 request.client.host。按请求到达滑动窗口计数：窗口内前 max_requests 次请求放行（短码存在则 302，不存在的短码不计点击），第 max_requests+1 次起返回 HTTP 429。不同访客 IP 的限流计数相互独立。\n3. GET /links/{code}/stats -> 200：返回 JSON {\"code\": code, \"clicks\": int}（clicks 为成功 302 跳转的次数；被限流 429 或 404 不增加点击；新创建未跳转时 clicks 为 0；短码不存在返回 404）。\n4. POST /config/rate-limit：JSON {\"window_seconds\": float, \"max_requests\": int} -> 200，更新限流窗口与最大请求数并清空旧限流计数（方便配置立即生效），返回含 `ok`（True）或配置的 JSON。\n默认限流参数建议 window_seconds=60, max_requests=100。README.md 写明 uvicorn 启动命令与接口列表。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
@@ -98,54 +191,25 @@
         "hitl_reason": null
       },
       {
-        "node_id": "code_redirect_ratelimit",
-        "title": "302 跳转接口与滑动窗口限流实现",
-        "goal_description": "在 app/main.py 中实现短码跳转路由：命中短码时累加点击量并返回 302 重定向到目标 URL，短码不存在返回 404；实现按访问者 IP 的滑动窗口限流中间件/依赖，超限返回 429；实现限流阈值配置接口（读取与更新窗口大小与阈值）。",
-        "required_tags": [
-          "coding",
-          "algorithm"
-        ],
-        "aux_tags": [
-          "python",
-          "api"
-        ],
-        "preferred_role": "CoderAgent",
-        "depends_on": [
-          "design_api_db",
-          "code_core_service"
-        ],
-        "extra_constraints": "限流状态需支持按 IP 隔离与窗口滑动；配置变更后立即生效；跳转使用 302 状态码",
-        "manual_agent_id": null,
-        "model_tier": "main",
-        "max_retries": 3,
-        "retry_count": 0,
-        "timeout_sec": 180,
-        "status": "PENDING",
-        "context_version": 1,
-        "row_version": 1,
-        "assigned_agent_id": null,
-        "critic_score": null,
-        "blocked_by_hitl": false,
-        "output_ref": null,
-        "hitl_reason": null
-      },
-      {
-        "node_id": "test_acceptance",
-        "title": "TestClient 验收测试与边界验证",
-        "goal_description": "使用 FastAPI TestClient 编写并运行 pytest 测试：验证短码创建与跳转返回 302 且 Location 正确、连续请求超限返回 429、点击量统计随访问准确增长、限流阈值配置接口生效；覆盖短码不存在、非法 URL、窗口边界等边界场景，输出客观验收结论与缺陷定位。（涉及核心代码文件 app/main.py）",
+        "node_id": "node_unit_tests",
+        "title": "单元测试与边界用例编写",
+        "goal_description": "编写 pytest 测试用例（tests/test_shortlink.py）：覆盖短码生成与唯一性、302 跳转状态码与 Location、点击量随访问准确增长、按 IP 滑动窗口限流超限返回 429、限流阈值配置更新后生效、不存在短码返回 404、非法输入校验等边界场景；使用 FastAPI TestClient 与临时 SQLite 文件。",
         "required_tags": [
           "testing",
           "edge-case"
         ],
         "aux_tags": [
-          "debug",
-          "python"
+          "python",
+          "coding"
         ],
         "preferred_role": "TesterAgent",
         "depends_on": [
-          "code_redirect_ratelimit"
+          "node_main_refine",
+          "node_ratelimit_module",
+          "node_store_module",
+          "node_main_integration"
         ],
-        "extra_constraints": "测试需在断网沙箱内可独立运行；使用 SQLite 内存或临时文件隔离测试数据",
+        "extra_constraints": "测试需可离线运行，不依赖外部网络与外部数据库；每个用例独立初始化数据库状态。\n【精确接口契约】交付 app/main.py 暴露 app（FastAPI + SQLite，内存库须 StaticPool + check_same_thread=False 或临时文件 SQLite）。路由请直接用 @app.post / @app.get 装饰器声明，不要用单一 catch-all 路由。严格实现以下接口：\n1. POST /links：JSON {\"url\": str}（可加可选 expire_seconds 参数）-> 200/201 返回 JSON 含 `code`（非空字符串短码）。\n2. GET /{code}：短码存在则执行点击统计 clicks+1 并返回 HTTP 302（响应头 `Location` 等于原始 url）；短码不存在返回 404。注意：限流针对此跳转接口按访客 IP 生效，访客 IP 优先取请求头 `X-Client-IP`（若有），否则取 request.client.host。按请求到达滑动窗口计数：窗口内前 max_requests 次请求放行（短码存在则 302，不存在的短码不计点击），第 max_requests+1 次起返回 HTTP 429。不同访客 IP 的限流计数相互独立。\n3. GET /links/{code}/stats -> 200：返回 JSON {\"code\": code, \"clicks\": int}（clicks 为成功 302 跳转的次数；被限流 429 或 404 不增加点击；新创建未跳转时 clicks 为 0；短码不存在返回 404）。\n4. POST /config/rate-limit：JSON {\"window_seconds\": float, \"max_requests\": int} -> 200，更新限流窗口与最大请求数并清空旧限流计数（方便配置立即生效），返回含 `ok`（True）或配置的 JSON。\n默认限流参数建议 window_seconds=60, max_requests=100。README.md 写明 uvicorn 启动命令与接口列表。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
@@ -161,22 +225,85 @@
         "hitl_reason": null
       },
       {
-        "node_id": "review_and_docs",
-        "title": "代码安全审查与工程文档汇总",
-        "goal_description": "审查 app/main.py 及配套源码：检查硬编码密钥、SQL 注入（参数化查询）、输入校验与异常处理规范；撰写工程 README，说明启动方式、接口清单、限流配置方法与测试运行方式，并汇总测试验收结论。",
+        "node_id": "node_test_run",
+        "title": "沙箱运行测试与缺陷定位",
+        "goal_description": "在沙箱中运行 pytest 执行全部测试用例，记录通过/失败结果；对失败用例给出客观缺陷定位（涉及文件、函数与原因分析）与修复建议，输出验收结论报告。",
+        "required_tags": [
+          "testing",
+          "debug"
+        ],
+        "aux_tags": [
+          "python"
+        ],
+        "preferred_role": "TesterAgent",
+        "depends_on": [
+          "node_unit_tests",
+          "node_ratelimit_module",
+          "node_store_module",
+          "node_main_integration",
+          "node_main_refine"
+        ],
+        "extra_constraints": "只做验证与缺陷定位，不直接改写业务代码；结论需包含测试通过率与关键接口验证结果。\n【精确接口契约】交付 app/main.py 暴露 app（FastAPI + SQLite，内存库须 StaticPool + check_same_thread=False 或临时文件 SQLite）。路由请直接用 @app.post / @app.get 装饰器声明，不要用单一 catch-all 路由。严格实现以下接口：\n1. POST /links：JSON {\"url\": str}（可加可选 expire_seconds 参数）-> 200/201 返回 JSON 含 `code`（非空字符串短码）。\n2. GET /{code}：短码存在则执行点击统计 clicks+1 并返回 HTTP 302（响应头 `Location` 等于原始 url）；短码不存在返回 404。注意：限流针对此跳转接口按访客 IP 生效，访客 IP 优先取请求头 `X-Client-IP`（若有），否则取 request.client.host。按请求到达滑动窗口计数：窗口内前 max_requests 次请求放行（短码存在则 302，不存在的短码不计点击），第 max_requests+1 次起返回 HTTP 429。不同访客 IP 的限流计数相互独立。\n3. GET /links/{code}/stats -> 200：返回 JSON {\"code\": code, \"clicks\": int}（clicks 为成功 302 跳转的次数；被限流 429 或 404 不增加点击；新创建未跳转时 clicks 为 0；短码不存在返回 404）。\n4. POST /config/rate-limit：JSON {\"window_seconds\": float, \"max_requests\": int} -> 200，更新限流窗口与最大请求数并清空旧限流计数（方便配置立即生效），返回含 `ok`（True）或配置的 JSON。\n默认限流参数建议 window_seconds=60, max_requests=100。README.md 写明 uvicorn 启动命令与接口列表。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_security_review",
+        "title": "代码安全与规范审查",
+        "goal_description": "审查 app/main.py、app/store.py、app/ratelimit.py：检查 SQL 注入风险（是否参数化查询）、硬编码密钥或敏感信息、异常处理与输入校验完整性、限流器线程安全与资源泄漏风险，输出问题清单与整改建议。",
         "required_tags": [
           "review",
           "security"
         ],
         "aux_tags": [
-          "markdown",
           "python"
         ],
         "preferred_role": "DocReviewerAgent",
         "depends_on": [
-          "test_acceptance"
+          "node_test_run"
         ],
-        "extra_constraints": "文档需明确 app/main.py 暴露 app 对象的入口约定；审查结论需给出可执行的修复建议",
+        "extra_constraints": "审查结论需逐条对应具体文件与代码位置；不得修改业务逻辑代码。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_readme_report",
+        "title": "工程 README 与验收报告撰写",
+        "goal_description": "撰写工程 README.md：说明项目结构（app/main.py、app/store.py、app/ratelimit.py）、接口清单与请求响应示例、SQLite 表结构、限流算法说明、启动与测试方式；汇总测试验收结论与安全审查结果形成最终交付报告。",
+        "required_tags": [
+          "markdown",
+          "review"
+        ],
+        "aux_tags": [
+          "python"
+        ],
+        "preferred_role": "DocReviewerAgent",
+        "depends_on": [
+          "node_security_review"
+        ],
+        "extra_constraints": "文档需与实际代码接口一致；包含 302 跳转、429 限流、点击统计与阈值配置的示例说明。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,

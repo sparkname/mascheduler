@@ -1,17 +1,17 @@
 {
   "case_id": "M08",
-  "frozen_at": "2026-12-24T13:40:00.584533+08:00",
+  "frozen_at": "2026-12-24T14:45:04.738372+08:00",
   "model": "deepseek-ai/DeepSeek-V4.1-Flash",
   "source": "Planner",
   "planner_attempts": 1,
-  "node_count": 5,
+  "node_count": 6,
   "dag": {
     "root_goal": "实现停车场计费引擎 solution.py（ParkingBillingEngine 类，支持配置免费时长、首小时费率、后续每小时费率、24小时封顶与夜间折扣时段），提供 enter_plate(plate, ts)、exit_plate(plate, ts)->float 返回应收费用，未入场车辆出场抛 ValueError。",
     "nodes": [
       {
-        "node_id": "node_plan_requirements",
+        "node_id": "node_requirements_analysis",
         "title": "需求分析与计费规则拆解",
-        "goal_description": "梳理 ParkingBillingEngine 的配置项（免费时长、首小时费率、后续每小时费率、24小时封顶、夜间折扣时段）与计费语义，明确 enter_plate/exit_plate 的输入输出契约、时间戳格式假设、未入场出场抛 ValueError 的边界条件，输出一份自包含的规则说明文档供后续设计与编码使用。",
+        "goal_description": "梳理 ParkingBillingEngine 的配置项（免费时长、首小时费率、后续每小时费率、24小时封顶、夜间折扣时段）与计费语义，明确 enter_plate/exit_plate 的输入输出契约、时间戳类型与单位、未入场车辆出场抛 ValueError 的边界条件，输出一份需求与规则说明（含计费公式、取整/进位策略、夜间折扣与封顶的叠加顺序）。",
         "required_tags": [
           "planning",
           "decomposition"
@@ -21,7 +21,7 @@
         ],
         "preferred_role": "PlannerAgent",
         "depends_on": [],
-        "extra_constraints": "产物入口固定为 solution.py，所有核心类与函数定义在 solution.py 顶层，便于直接 from solution import ... 导入。",
+        "extra_constraints": "明确免费时长内费用为 0；明确 24 小时封顶与夜间折扣的优先级与叠加规则；明确时间戳单位（秒或分钟）与浮点精度处理。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
@@ -37,21 +37,21 @@
         "hitl_reason": null
       },
       {
-        "node_id": "node_design_api",
-        "title": "类接口与计费模型设计",
-        "goal_description": "设计 ParkingBillingEngine 的构造函数参数、配置字段命名（snake_case）、enter_plate(plate, ts) 与 exit_plate(plate, ts)->float 的方法签名与异常约定，定义计费分段模型（免费时长、首小时、后续每小时、24小时封顶、夜间折扣时段）与内部状态结构（车牌到入场时间的映射），输出接口说明文档。",
+        "node_id": "node_design_interface",
+        "title": "类接口与计费算法设计",
+        "goal_description": "基于需求分析输出 solution.py 的模块边界与接口设计：ParkingBillingEngine 构造参数与默认值、enter_plate(plate, ts) 与 exit_plate(plate, ts) -> float 的签名与异常约定、内部状态结构（在场车辆记录）、计费分段算法（免费时长、首小时、后续每小时、跨 24 小时封顶、夜间折扣时段切分）的伪代码与边界处理说明。",
         "required_tags": [
-          "api",
-          "architecture"
+          "architecture",
+          "api"
         ],
         "aux_tags": [
-          "database"
+          "algorithm"
         ],
         "preferred_role": "DesignerAgent",
         "depends_on": [
-          "node_plan_requirements"
+          "node_requirements_analysis"
         ],
-        "extra_constraints": "所有类与函数定义在 solution.py 顶层；字段命名采用 snake_case，兼容 Python 3.11。",
+        "extra_constraints": "所有类与函数定义在 solution.py 顶层，支持 from solution import ParkingBillingEngine；不得引入第三方依赖。\n【精确接口契约】交付 solution.py，顶层定义类 ParkingBillingEngine，构造函数精确签名：\nParkingBillingEngine(free_minutes: int = 15, first_hour_rate: float = 10.0, hourly_rate: float = 5.0, daily_cap: float = 50.0, night_start_hour: int = 22, night_end_hour: int = 6, night_discount: float = 1.0)\n方法签名：enter_plate(self, plate: str, ts: float) -> None、exit_plate(self, plate: str, ts: float) -> float。\n计费公式（严格按此计算，保证确定性）：\n1. 停留时长 duration_min = (ts_exit - ts_enter) / 60；若 ts_exit < ts_enter 抛 ValueError；\n2. 若 duration_min <= free_minutes，原始费用 raw = 0.0；否则首小时（前 60 分钟）收费 first_hour_rate，超出 60 分钟的部分按向上取整小时计费（math.ceil((duration_min - 60)/60) * hourly_rate），raw = first_hour_rate + extra_hours * hourly_rate；\n3. 24 小时封顶：若停留 <= 24 小时且 raw > daily_cap，则 raw = daily_cap；\n4. 夜间折扣：取入场时刻 UTC 小时 h = (int(ts_enter) // 3600) % 24，若 night_start_hour <= night_end_hour 时 h 落在 [night_start_hour, night_end_hour)，或跨午夜（night_start_hour > night_end_hour）时 h >= night_start_hour 或 h < night_end_hour，则最终费用 = round(raw * night_discount, 2)；否则为 round(raw, 2)；\n5. 规则：未入场或已出场的车牌调用 exit_plate 抛 ValueError；重复入场（未出场）抛 ValueError；成功出场后清除在场记录。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
@@ -67,9 +67,9 @@
         "hitl_reason": null
       },
       {
-        "node_id": "node_code_engine",
-        "title": "计费引擎核心实现",
-        "goal_description": "在 solution.py 顶层实现 ParkingBillingEngine 类：支持配置免费时长、首小时费率、后续每小时费率、24小时封顶与夜间折扣时段；实现 enter_plate(plate, ts) 记录入场时间，exit_plate(plate, ts)->float 计算并返回应收费用，未入场车辆出场抛出 ValueError；确保不同停留时长费用精确匹配、免费时长内返回 0 元。",
+        "node_id": "node_code_core_engine",
+        "title": "核心计费引擎编码实现",
+        "goal_description": "在 solution.py 中实现 ParkingBillingEngine 类：构造函数接收免费时长、首小时费率、后续每小时费率、24小时封顶、夜间折扣时段等配置；实现 enter_plate(plate, ts) 记录入场时间、exit_plate(plate, ts) 计算并返回应收费用（float），未入场车辆出场抛 ValueError；实现免费时长内 0 元、首小时与后续每小时分段计费、24 小时封顶、夜间折扣时段计费逻辑。输出完整可导入的 solution.py。",
         "required_tags": [
           "python",
           "coding",
@@ -80,9 +80,9 @@
         ],
         "preferred_role": "CoderAgent",
         "depends_on": [
-          "node_design_api"
+          "node_design_interface"
         ],
-        "extra_constraints": "产物入口固定为 solution.py，核心类与函数定义在 solution.py 顶层，便于直接 from solution import ... 导入；金额计算避免浮点误差累积。",
+        "extra_constraints": "入口文件固定为 solution.py；类与函数定义在顶层；不得硬编码费率常量，全部来自配置；金额返回 float 并处理浮点精度。\n【精确接口契约】交付 solution.py，顶层定义类 ParkingBillingEngine，构造函数精确签名：\nParkingBillingEngine(free_minutes: int = 15, first_hour_rate: float = 10.0, hourly_rate: float = 5.0, daily_cap: float = 50.0, night_start_hour: int = 22, night_end_hour: int = 6, night_discount: float = 1.0)\n方法签名：enter_plate(self, plate: str, ts: float) -> None、exit_plate(self, plate: str, ts: float) -> float。\n计费公式（严格按此计算，保证确定性）：\n1. 停留时长 duration_min = (ts_exit - ts_enter) / 60；若 ts_exit < ts_enter 抛 ValueError；\n2. 若 duration_min <= free_minutes，原始费用 raw = 0.0；否则首小时（前 60 分钟）收费 first_hour_rate，超出 60 分钟的部分按向上取整小时计费（math.ceil((duration_min - 60)/60) * hourly_rate），raw = first_hour_rate + extra_hours * hourly_rate；\n3. 24 小时封顶：若停留 <= 24 小时且 raw > daily_cap，则 raw = daily_cap；\n4. 夜间折扣：取入场时刻 UTC 小时 h = (int(ts_enter) // 3600) % 24，若 night_start_hour <= night_end_hour 时 h 落在 [night_start_hour, night_end_hour)，或跨午夜（night_start_hour > night_end_hour）时 h >= night_start_hour 或 h < night_end_hour，则最终费用 = round(raw * night_discount, 2)；否则为 round(raw, 2)；\n5. 规则：未入场或已出场的车牌调用 exit_plate 抛 ValueError；重复入场（未出场）抛 ValueError；成功出场后清除在场记录。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
@@ -98,22 +98,54 @@
         "hitl_reason": null
       },
       {
-        "node_id": "node_test_engine",
-        "title": "边界单元测试与验收验证",
-        "goal_description": "针对 ParkingBillingEngine 编写边界单元测试并在沙箱运行 pytest，覆盖不同停留时长费用精确匹配、免费时长内 0 元、未入场车辆出场抛 ValueError、24小时封顶与夜间折扣时段等场景，给出客观验收结论与缺陷定位。（涉及核心代码文件 solution.py）",
+        "node_id": "node_code_edge_cases",
+        "title": "边界与异常处理完善",
+        "goal_description": "在 node_code_core_engine 产出的 solution.py 基础上完善边界与异常处理：未入场车辆出场抛 ValueError、重复入场/重复出场行为、出场时间早于入场时间的处理、跨多个 24 小时封顶累计、夜间折扣时段跨午夜切分、免费时长恰好等于停留时长、零停留时长等场景；输出完善后的完整 solution.py。",
         "required_tags": [
-          "testing",
+          "python",
+          "coding",
           "edge-case"
         ],
         "aux_tags": [
-          "python",
           "debug"
+        ],
+        "preferred_role": "CoderAgent",
+        "depends_on": [
+          "node_code_core_engine"
+        ],
+        "extra_constraints": "必须串行在核心引擎编码之后，输出完整入口文件 solution.py，不得破坏既有接口签名。\n【精确接口契约】交付 solution.py，顶层定义类 ParkingBillingEngine，构造函数精确签名：\nParkingBillingEngine(free_minutes: int = 15, first_hour_rate: float = 10.0, hourly_rate: float = 5.0, daily_cap: float = 50.0, night_start_hour: int = 22, night_end_hour: int = 6, night_discount: float = 1.0)\n方法签名：enter_plate(self, plate: str, ts: float) -> None、exit_plate(self, plate: str, ts: float) -> float。\n计费公式（严格按此计算，保证确定性）：\n1. 停留时长 duration_min = (ts_exit - ts_enter) / 60；若 ts_exit < ts_enter 抛 ValueError；\n2. 若 duration_min <= free_minutes，原始费用 raw = 0.0；否则首小时（前 60 分钟）收费 first_hour_rate，超出 60 分钟的部分按向上取整小时计费（math.ceil((duration_min - 60)/60) * hourly_rate），raw = first_hour_rate + extra_hours * hourly_rate；\n3. 24 小时封顶：若停留 <= 24 小时且 raw > daily_cap，则 raw = daily_cap；\n4. 夜间折扣：取入场时刻 UTC 小时 h = (int(ts_enter) // 3600) % 24，若 night_start_hour <= night_end_hour 时 h 落在 [night_start_hour, night_end_hour)，或跨午夜（night_start_hour > night_end_hour）时 h >= night_start_hour 或 h < night_end_hour，则最终费用 = round(raw * night_discount, 2)；否则为 round(raw, 2)；\n5. 规则：未入场或已出场的车牌调用 exit_plate 抛 ValueError；重复入场（未出场）抛 ValueError；成功出场后清除在场记录。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_test_unit",
+        "title": "单元测试与边界验证",
+        "goal_description": "编写并运行 pytest 测试用例覆盖：不同停留时长费用精确匹配（免费时长内 0 元、首小时、后续每小时、跨 24 小时封顶）、夜间折扣时段计费、未入场车辆出场抛 ValueError、重复入场与异常时间戳等边界场景；在沙箱运行测试并给出客观验收结论与缺陷定位。",
+        "required_tags": [
+          "testing",
+          "edge-case",
+          "debug"
+        ],
+        "aux_tags": [
+          "python"
         ],
         "preferred_role": "TesterAgent",
         "depends_on": [
-          "node_code_engine"
+          "node_code_edge_cases",
+          "node_code_core_engine"
         ],
-        "extra_constraints": "测试需可直接导入 solution.py 顶层类与函数；不得修改核心计费语义以迁就测试。",
+        "extra_constraints": "测试文件独立于 solution.py；断言使用浮点容差比较；覆盖隐藏验收重点方向：不同停留时长费用精确匹配、免费时长内 0 元、未入场出场抛错。\n【精确接口契约】交付 solution.py，顶层定义类 ParkingBillingEngine，构造函数精确签名：\nParkingBillingEngine(free_minutes: int = 15, first_hour_rate: float = 10.0, hourly_rate: float = 5.0, daily_cap: float = 50.0, night_start_hour: int = 22, night_end_hour: int = 6, night_discount: float = 1.0)\n方法签名：enter_plate(self, plate: str, ts: float) -> None、exit_plate(self, plate: str, ts: float) -> float。\n计费公式（严格按此计算，保证确定性）：\n1. 停留时长 duration_min = (ts_exit - ts_enter) / 60；若 ts_exit < ts_enter 抛 ValueError；\n2. 若 duration_min <= free_minutes，原始费用 raw = 0.0；否则首小时（前 60 分钟）收费 first_hour_rate，超出 60 分钟的部分按向上取整小时计费（math.ceil((duration_min - 60)/60) * hourly_rate），raw = first_hour_rate + extra_hours * hourly_rate；\n3. 24 小时封顶：若停留 <= 24 小时且 raw > daily_cap，则 raw = daily_cap；\n4. 夜间折扣：取入场时刻 UTC 小时 h = (int(ts_enter) // 3600) % 24，若 night_start_hour <= night_end_hour 时 h 落在 [night_start_hour, night_end_hour)，或跨午夜（night_start_hour > night_end_hour）时 h >= night_start_hour 或 h < night_end_hour，则最终费用 = round(raw * night_discount, 2)；否则为 round(raw, 2)；\n5. 规则：未入场或已出场的车牌调用 exit_plate 抛 ValueError；重复入场（未出场）抛 ValueError；成功出场后清除在场记录。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
@@ -130,8 +162,8 @@
       },
       {
         "node_id": "node_review_docs",
-        "title": "代码审查与工程文档汇总",
-        "goal_description": "审查 solution.py 的代码质量与安全规范（无硬编码密钥、无注入风险、异常处理规范），核对接口约定与需求覆盖度，撰写工程 README 报告说明配置项、计费规则与使用示例。",
+        "title": "代码审查与工程文档",
+        "goal_description": "审查 solution.py 的代码质量与安全规范（无硬编码密钥、无注入风险、异常处理规范、配置校验），核对接口与需求一致性，撰写工程 README 报告（含配置说明、计费规则说明、使用示例与测试结论汇总）。",
         "required_tags": [
           "review",
           "security",
@@ -142,10 +174,9 @@
         ],
         "preferred_role": "DocReviewerAgent",
         "depends_on": [
-          "node_code_engine",
-          "node_test_engine"
+          "node_test_unit"
         ],
-        "extra_constraints": "文档需明确 solution.py 为固定产物入口及顶层导入方式。",
+        "extra_constraints": "输出审查结论与 README 文档；如发现缺陷需明确列出并给出修复建议。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,

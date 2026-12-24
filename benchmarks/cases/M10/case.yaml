@@ -1,0 +1,50 @@
+id: M10
+case_id: M10
+title: 银行账户转账事务
+level: medium
+level_label: 中等
+kind: module
+requirement: 实现开户、存款、取款与双账户转账接口，转账需满足事务原子性（一方失败另一方回滚）且记录流水
+preferred_role_hints:
+- python
+- database
+- coding
+expected_file: solution.py
+expected_signature: solution.py
+contract_prompt: '交付 solution.py，顶层定义类 BankService(db_path: str = '':memory:'')（标准库
+  sqlite3，使用 BEGIN IMMEDIATE 事务保证原子性，check_same_thread=False 配合锁）。方法签名与规则：
+
+  - open_account(name: str, initial_balance: float = 0.0) -> int：开户返回整数 account_id，initial_balance
+  < 0 抛 ValueError。
+
+  - get_balance(account_id: int) -> float：返回当前余额，账户不存在抛 ValueError。
+
+  - deposit(account_id: int, amount: float) -> float：存入正数金额返回最新余额；amount <= 0 或账户不存在抛
+  ValueError 且余额不变。
+
+  - withdraw(account_id: int, amount: float) -> float：取出正数金额返回最新余额；余额不足、amount <=
+  0 或账户不存在抛 ValueError 且余额不变。
+
+  - transfer(from_id: int, to_id: int, amount: float) -> int：从 from_id 转 amount 到
+  to_id，成功在一个数据库事务内同时完成扣款、入账与流水写入，返回整数流水 tx_id。若 from_id==to_id、amount<=0、账户不存在或余额不足：必须整体回滚（两账户余额均不变、流水表不新增任何记录）并抛
+  ValueError。
+
+  - query_transactions(account_id: int) -> list[dict]：返回与该账户相关（转出或转入）的流水列表（每条含 id/from_id/to_id/amount），只含已提交成功的流水。'
+score_threshold: 0.85
+score_weights:
+  pytest: 0.5
+  acceptance: 0.3
+  static: 0.2
+success_rule: CaseScore >= 0.85 and PytestPassRate > 0
+test_focus: 密封 pytest（test_case.py）+ 非 pytest 验收点（checks.py）+ AST 静态规则
+acceptance_rules:
+- type: entry_file
+  path: solution.py
+  min_bytes: 250
+- type: schema_tokens
+  name: 账户与流水表定义及事务关键字
+  tokens:
+  - accounts
+  - transactions
+  - transfer
+  - balance

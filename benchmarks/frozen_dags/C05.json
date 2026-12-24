@@ -1,17 +1,17 @@
 {
   "case_id": "C05",
-  "frozen_at": "2026-12-24T13:40:06.344814+08:00",
+  "frozen_at": "2026-12-24T14:45:04.773590+08:00",
   "model": "deepseek-ai/DeepSeek-V4.1-Flash",
   "source": "Planner",
   "planner_attempts": 1,
-  "node_count": 6,
+  "node_count": 12,
   "dag": {
     "root_goal": "实现在线商城交易闭环模块 solution.py（MallService 类）：购物车结算 checkout(cart_items)->order_id、订单状态机（待支付/已支付/已发货/已完成/退款中/已退款）流转、第三方支付 Mock 回调幂等 pay_callback(order_id, idempotency_key)（重复回调只处理一次）与申请退款 refund(order_id)（退款成功回补库存，已发货禁止直接退款）。",
     "nodes": [
       {
-        "node_id": "node_plan",
-        "title": "需求拆解与模块边界规划",
-        "goal_description": "分析商城交易闭环需求，明确 MallService 的职责边界、订单状态机状态与合法迁移、幂等键语义、退款与库存回补规则，输出任务拆解与验收要点清单。",
+        "node_id": "req_analysis",
+        "title": "需求分析与状态机边界梳理",
+        "goal_description": "梳理 MallService 的核心业务规则：checkout(cart_items)->order_id 的输入输出与库存扣减语义；订单状态集合（待支付/已支付/已发货/已完成/退款中/已退款）及合法流转边；pay_callback(order_id, idempotency_key) 的幂等语义（同一幂等键重复回调只处理一次，返回一致结果）；refund(order_id) 的退款成功回补库存语义与已发货禁止直接退款的约束。输出一份结构化规则清单（状态流转表、非法流转清单、幂等键作用域、库存回补时机），作为后续设计与编码的唯一依据。",
         "required_tags": [
           "planning",
           "decomposition"
@@ -21,7 +21,7 @@
         ],
         "preferred_role": "PlannerAgent",
         "depends_on": [],
-        "extra_constraints": "明确六种订单状态：待支付/已支付/已发货/已完成/退款中/已退款；明确已发货禁止直接退款。",
+        "extra_constraints": "只输出规则清单文档，不写实现代码；明确列出所有非法状态流转与异常类型建议。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
@@ -37,21 +37,21 @@
         "hitl_reason": null
       },
       {
-        "node_id": "node_design",
-        "title": "接口与数据模型设计",
-        "goal_description": "设计 MallService 类的方法签名（checkout、pay_callback、refund 及状态查询）、订单与库存数据结构、状态机迁移表、幂等键存储结构，输出接口约定文档与模块边界说明。",
+        "node_id": "api_design",
+        "title": "MallService 接口与数据模型设计",
+        "goal_description": "基于规则清单设计 solution.py 顶层 MallService 类的完整接口契约：checkout(cart_items)、pay_callback(order_id, idempotency_key)、refund(order_id)、订单状态查询与状态流转方法签名；定义 cart_items 元素字段（sku_id、quantity、price 等）、订单记录字段（order_id、status、items、total_amount、idempotency_key 记录、refund 记录）、库存表结构；明确异常类型（非法状态流转、已发货禁止退款、库存不足、重复幂等键）与返回值约定。输出接口文档与内存数据结构说明。",
         "required_tags": [
-          "architecture",
-          "api"
+          "api",
+          "architecture"
         ],
         "aux_tags": [
           "database"
         ],
         "preferred_role": "DesignerAgent",
         "depends_on": [
-          "node_plan"
+          "req_analysis"
         ],
-        "extra_constraints": "所有核心类与函数定义在 solution.py 顶层，支持 from solution import MallService；字段命名采用 snake_case，兼容 Python 3.11。",
+        "extra_constraints": "所有类与函数定义在 solution.py 顶层，便于 from solution import MallService；字段命名 snake_case，兼容 Python 3.11；不引入外部数据库依赖，使用内存数据结构。\n【精确接口契约】交付 solution.py，顶层定义类 MallService()（无参构造）。订单状态字符串固定为：'PENDING_PAYMENT'（待支付）、'PAID'（已支付）、'SHIPPED'（已发货）、'COMPLETED'（已完成）、'REFUNDED'（已退款）（退款中内部可经过 'REFUNDING' 但最终同步返回 REFUNDED）。方法：\n- add_product(product_id: str, stock: int, price: float) -> None：上架商品。\n- get_stock(product_id: str) -> int：查询当前可售库存。\n- checkout(user_id: str, cart_items: list[dict]) -> str：cart_items 元素形如 {\"product_id\": str, \"qty\": int}。校验所有商品存在、库存充足、qty>0 后原子扣减库存并创建状态为 'PENDING_PAYMENT' 的订单（任一商品库存不足则整单不成交、库存不变并抛 ValueError），返回非空字符串 order_id。\n- get_order(order_id: str) -> dict：返回含 `order_id`, `status`, `total_amount` (float) 的 dict；不存在抛 ValueError。\n- pay_callback(order_id: str, idempotency_key: str, success: bool = True) -> dict：第三方支付 Mock 回调，要求幂等。当 success=True 且订单当前为 'PENDING_PAYMENT'：首次处理将状态改为 'PAID'，返回 {\"processed\": True, \"status\": \"PAID\"}。对已是 'PAID'/'SHIPPED'/'REFUNDED' 等非待支付订单再次回调支付成功（无论 idempotency_key 是否相同）：不重复变更状态，返回 {\"processed\": False, \"status\": <当前状态>}。订单不存在抛 ValueError。\n- ship_order(order_id: str) -> None：仅 'PAID' 可发货转为 'SHIPPED'，其余状态抛 ValueError。\n- complete_order(order_id: str) -> None：仅 'SHIPPED' 可完成转为 'COMPLETED'，其余状态抛 ValueError。\n- refund(order_id: str) -> dict：申请并同步完成退款——仅 'PAID' 状态允许直接退款：状态变为 'REFUNDED' 并全额回补该订单所有商品库存，返回 {\"status\": \"REFUNDED\", \"refund_amount\": <订单金额 float>}。对已发货 'SHIPPED'、'COMPLETED'、未支付 'PENDING_PAYMENT' 或已退款 'REFUNDED' 订单申请退款一律抛 ValueError（已发货禁止直接退款、防重复退款）。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
@@ -67,9 +67,39 @@
         "hitl_reason": null
       },
       {
-        "node_id": "node_code_core",
-        "title": "核心实现：结算与订单状态机",
-        "goal_description": "在 solution.py 中实现 MallService 类骨架、购物车结算 checkout(cart_items)->order_id（校验库存、扣减库存、生成订单）以及订单状态机流转逻辑。",
+        "node_id": "state_machine_design",
+        "title": "订单状态机与幂等/退款规则细化设计",
+        "goal_description": "细化订单状态机实现方案：定义状态枚举与合法流转映射表（待支付->已支付->已发货->已完成，待支付/已支付->退款中->已退款，已发货禁止直接退款），给出状态流转校验函数设计；细化幂等键存储结构（order_id + idempotency_key 组合去重、已处理回调结果缓存与重放返回）；细化退款库存回补流程（退款中->已退款时按订单明细回补库存，且仅回补一次）。输出可直接编码的伪代码级设计说明。",
+        "required_tags": [
+          "algorithm",
+          "architecture"
+        ],
+        "aux_tags": [
+          "edge-case"
+        ],
+        "preferred_role": "DesignerAgent",
+        "depends_on": [
+          "api_design"
+        ],
+        "extra_constraints": "必须明确幂等键作用域与重复回调的返回一致性；必须明确库存回补的幂等性（同一订单只回补一次）。\n【精确接口契约】交付 solution.py，顶层定义类 MallService()（无参构造）。订单状态字符串固定为：'PENDING_PAYMENT'（待支付）、'PAID'（已支付）、'SHIPPED'（已发货）、'COMPLETED'（已完成）、'REFUNDED'（已退款）（退款中内部可经过 'REFUNDING' 但最终同步返回 REFUNDED）。方法：\n- add_product(product_id: str, stock: int, price: float) -> None：上架商品。\n- get_stock(product_id: str) -> int：查询当前可售库存。\n- checkout(user_id: str, cart_items: list[dict]) -> str：cart_items 元素形如 {\"product_id\": str, \"qty\": int}。校验所有商品存在、库存充足、qty>0 后原子扣减库存并创建状态为 'PENDING_PAYMENT' 的订单（任一商品库存不足则整单不成交、库存不变并抛 ValueError），返回非空字符串 order_id。\n- get_order(order_id: str) -> dict：返回含 `order_id`, `status`, `total_amount` (float) 的 dict；不存在抛 ValueError。\n- pay_callback(order_id: str, idempotency_key: str, success: bool = True) -> dict：第三方支付 Mock 回调，要求幂等。当 success=True 且订单当前为 'PENDING_PAYMENT'：首次处理将状态改为 'PAID'，返回 {\"processed\": True, \"status\": \"PAID\"}。对已是 'PAID'/'SHIPPED'/'REFUNDED' 等非待支付订单再次回调支付成功（无论 idempotency_key 是否相同）：不重复变更状态，返回 {\"processed\": False, \"status\": <当前状态>}。订单不存在抛 ValueError。\n- ship_order(order_id: str) -> None：仅 'PAID' 可发货转为 'SHIPPED'，其余状态抛 ValueError。\n- complete_order(order_id: str) -> None：仅 'SHIPPED' 可完成转为 'COMPLETED'，其余状态抛 ValueError。\n- refund(order_id: str) -> dict：申请并同步完成退款——仅 'PAID' 状态允许直接退款：状态变为 'REFUNDED' 并全额回补该订单所有商品库存，返回 {\"status\": \"REFUNDED\", \"refund_amount\": <订单金额 float>}。对已发货 'SHIPPED'、'COMPLETED'、未支付 'PENDING_PAYMENT' 或已退款 'REFUNDED' 订单申请退款一律抛 ValueError（已发货禁止直接退款、防重复退款）。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "core_skeleton_code",
+        "title": "solution.py 骨架与结算/库存实现",
+        "goal_description": "在 solution.py 中实现 MallService 类骨架与核心数据层：库存字典初始化与查询、checkout(cart_items)->order_id 实现（校验库存、扣减库存、生成唯一 order_id、创建待支付订单并记录订单明细与金额），以及订单查询辅助方法。输出完整可导入的 solution.py 初版。",
         "required_tags": [
           "python",
           "coding"
@@ -79,9 +109,9 @@
         ],
         "preferred_role": "CoderAgent",
         "depends_on": [
-          "node_design"
+          "api_design"
         ],
-        "extra_constraints": "库存扣减需保证原子性语义，结算失败不得产生脏订单或负库存。",
+        "extra_constraints": "所有类与函数定义在 solution.py 顶层；不得硬编码密钥；库存扣减需保证原子性语义（校验后扣减，库存不足抛异常且不产生订单）。\n【精确接口契约】交付 solution.py，顶层定义类 MallService()（无参构造）。订单状态字符串固定为：'PENDING_PAYMENT'（待支付）、'PAID'（已支付）、'SHIPPED'（已发货）、'COMPLETED'（已完成）、'REFUNDED'（已退款）（退款中内部可经过 'REFUNDING' 但最终同步返回 REFUNDED）。方法：\n- add_product(product_id: str, stock: int, price: float) -> None：上架商品。\n- get_stock(product_id: str) -> int：查询当前可售库存。\n- checkout(user_id: str, cart_items: list[dict]) -> str：cart_items 元素形如 {\"product_id\": str, \"qty\": int}。校验所有商品存在、库存充足、qty>0 后原子扣减库存并创建状态为 'PENDING_PAYMENT' 的订单（任一商品库存不足则整单不成交、库存不变并抛 ValueError），返回非空字符串 order_id。\n- get_order(order_id: str) -> dict：返回含 `order_id`, `status`, `total_amount` (float) 的 dict；不存在抛 ValueError。\n- pay_callback(order_id: str, idempotency_key: str, success: bool = True) -> dict：第三方支付 Mock 回调，要求幂等。当 success=True 且订单当前为 'PENDING_PAYMENT'：首次处理将状态改为 'PAID'，返回 {\"processed\": True, \"status\": \"PAID\"}。对已是 'PAID'/'SHIPPED'/'REFUNDED' 等非待支付订单再次回调支付成功（无论 idempotency_key 是否相同）：不重复变更状态，返回 {\"processed\": False, \"status\": <当前状态>}。订单不存在抛 ValueError。\n- ship_order(order_id: str) -> None：仅 'PAID' 可发货转为 'SHIPPED'，其余状态抛 ValueError。\n- complete_order(order_id: str) -> None：仅 'SHIPPED' 可完成转为 'COMPLETED'，其余状态抛 ValueError。\n- refund(order_id: str) -> dict：申请并同步完成退款——仅 'PAID' 状态允许直接退款：状态变为 'REFUNDED' 并全额回补该订单所有商品库存，返回 {\"status\": \"REFUNDED\", \"refund_amount\": <订单金额 float>}。对已发货 'SHIPPED'、'COMPLETED'、未支付 'PENDING_PAYMENT' 或已退款 'REFUNDED' 订单申请退款一律抛 ValueError（已发货禁止直接退款、防重复退款）。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
@@ -97,22 +127,23 @@
         "hitl_reason": null
       },
       {
-        "node_id": "node_code_pay_refund",
-        "title": "核心实现：支付回调幂等与退款回补",
-        "goal_description": "在 solution.py 中实现 pay_callback(order_id, idempotency_key) 幂等处理（同一幂等键重复回调只处理一次）与 refund(order_id) 退款流程（退款中到已退款，退款成功回补库存，已发货禁止直接退款）。",
+        "node_id": "state_machine_code",
+        "title": "订单状态机流转实现",
+        "goal_description": "在 solution.py 现有骨架基础上实现订单状态机：状态枚举、合法流转校验、状态推进方法（支付成功推进到已支付、发货推进到已发货、确认收货推进到已完成、发起退款推进到退款中、退款完成推进到已退款），非法流转抛出明确异常。输出更新后的完整 solution.py。",
         "required_tags": [
           "python",
           "coding"
         ],
         "aux_tags": [
           "algorithm",
-          "debug"
+          "edge-case"
         ],
         "preferred_role": "CoderAgent",
         "depends_on": [
-          "node_code_core"
+          "core_skeleton_code",
+          "state_machine_design"
         ],
-        "extra_constraints": "幂等键需持久化于服务实例内；重复回调返回一致结果且不重复变更状态或库存；已发货订单调用 refund 需抛出明确异常或返回失败结果。",
+        "extra_constraints": "必须串行在 core_skeleton_code 之后修改同一入口文件 solution.py，输出完整文件；已发货状态禁止直接进入退款中。\n【精确接口契约】交付 solution.py，顶层定义类 MallService()（无参构造）。订单状态字符串固定为：'PENDING_PAYMENT'（待支付）、'PAID'（已支付）、'SHIPPED'（已发货）、'COMPLETED'（已完成）、'REFUNDED'（已退款）（退款中内部可经过 'REFUNDING' 但最终同步返回 REFUNDED）。方法：\n- add_product(product_id: str, stock: int, price: float) -> None：上架商品。\n- get_stock(product_id: str) -> int：查询当前可售库存。\n- checkout(user_id: str, cart_items: list[dict]) -> str：cart_items 元素形如 {\"product_id\": str, \"qty\": int}。校验所有商品存在、库存充足、qty>0 后原子扣减库存并创建状态为 'PENDING_PAYMENT' 的订单（任一商品库存不足则整单不成交、库存不变并抛 ValueError），返回非空字符串 order_id。\n- get_order(order_id: str) -> dict：返回含 `order_id`, `status`, `total_amount` (float) 的 dict；不存在抛 ValueError。\n- pay_callback(order_id: str, idempotency_key: str, success: bool = True) -> dict：第三方支付 Mock 回调，要求幂等。当 success=True 且订单当前为 'PENDING_PAYMENT'：首次处理将状态改为 'PAID'，返回 {\"processed\": True, \"status\": \"PAID\"}。对已是 'PAID'/'SHIPPED'/'REFUNDED' 等非待支付订单再次回调支付成功（无论 idempotency_key 是否相同）：不重复变更状态，返回 {\"processed\": False, \"status\": <当前状态>}。订单不存在抛 ValueError。\n- ship_order(order_id: str) -> None：仅 'PAID' 可发货转为 'SHIPPED'，其余状态抛 ValueError。\n- complete_order(order_id: str) -> None：仅 'SHIPPED' 可完成转为 'COMPLETED'，其余状态抛 ValueError。\n- refund(order_id: str) -> dict：申请并同步完成退款——仅 'PAID' 状态允许直接退款：状态变为 'REFUNDED' 并全额回补该订单所有商品库存，返回 {\"status\": \"REFUNDED\", \"refund_amount\": <订单金额 float>}。对已发货 'SHIPPED'、'COMPLETED'、未支付 'PENDING_PAYMENT' 或已退款 'REFUNDED' 订单申请退款一律抛 ValueError（已发货禁止直接退款、防重复退款）。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
@@ -128,22 +159,118 @@
         "hitl_reason": null
       },
       {
-        "node_id": "node_test",
-        "title": "边界单元测试与验收验证",
-        "goal_description": "编写并运行 pytest 测试，覆盖重复支付回调幂等、已发货禁止直接退款、退款库存回补正确性、状态机非法迁移、结算库存不足等边界场景，输出客观验收结论与缺陷定位。（涉及核心代码文件 solution.py）",
+        "node_id": "payment_idempotency_code",
+        "title": "支付回调幂等实现",
+        "goal_description": "在 solution.py 中实现 pay_callback(order_id, idempotency_key)：校验订单存在与状态合法性，基于 (order_id, idempotency_key) 记录已处理回调；首次回调将订单推进为已支付并返回成功结果；重复回调（相同幂等键）不再重复处理状态变更，返回与首次一致的结果；不同幂等键对已支付订单的处理需符合设计约定。输出更新后的完整 solution.py。",
+        "required_tags": [
+          "python",
+          "coding"
+        ],
+        "aux_tags": [
+          "edge-case",
+          "algorithm"
+        ],
+        "preferred_role": "CoderAgent",
+        "depends_on": [
+          "state_machine_code"
+        ],
+        "extra_constraints": "必须串行依赖 state_machine_code，输出完整 solution.py；幂等记录需支持重复回调只处理一次。\n【精确接口契约】交付 solution.py，顶层定义类 MallService()（无参构造）。订单状态字符串固定为：'PENDING_PAYMENT'（待支付）、'PAID'（已支付）、'SHIPPED'（已发货）、'COMPLETED'（已完成）、'REFUNDED'（已退款）（退款中内部可经过 'REFUNDING' 但最终同步返回 REFUNDED）。方法：\n- add_product(product_id: str, stock: int, price: float) -> None：上架商品。\n- get_stock(product_id: str) -> int：查询当前可售库存。\n- checkout(user_id: str, cart_items: list[dict]) -> str：cart_items 元素形如 {\"product_id\": str, \"qty\": int}。校验所有商品存在、库存充足、qty>0 后原子扣减库存并创建状态为 'PENDING_PAYMENT' 的订单（任一商品库存不足则整单不成交、库存不变并抛 ValueError），返回非空字符串 order_id。\n- get_order(order_id: str) -> dict：返回含 `order_id`, `status`, `total_amount` (float) 的 dict；不存在抛 ValueError。\n- pay_callback(order_id: str, idempotency_key: str, success: bool = True) -> dict：第三方支付 Mock 回调，要求幂等。当 success=True 且订单当前为 'PENDING_PAYMENT'：首次处理将状态改为 'PAID'，返回 {\"processed\": True, \"status\": \"PAID\"}。对已是 'PAID'/'SHIPPED'/'REFUNDED' 等非待支付订单再次回调支付成功（无论 idempotency_key 是否相同）：不重复变更状态，返回 {\"processed\": False, \"status\": <当前状态>}。订单不存在抛 ValueError。\n- ship_order(order_id: str) -> None：仅 'PAID' 可发货转为 'SHIPPED'，其余状态抛 ValueError。\n- complete_order(order_id: str) -> None：仅 'SHIPPED' 可完成转为 'COMPLETED'，其余状态抛 ValueError。\n- refund(order_id: str) -> dict：申请并同步完成退款——仅 'PAID' 状态允许直接退款：状态变为 'REFUNDED' 并全额回补该订单所有商品库存，返回 {\"status\": \"REFUNDED\", \"refund_amount\": <订单金额 float>}。对已发货 'SHIPPED'、'COMPLETED'、未支付 'PENDING_PAYMENT' 或已退款 'REFUNDED' 订单申请退款一律抛 ValueError（已发货禁止直接退款、防重复退款）。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "refund_inventory_code",
+        "title": "退款与库存回补实现",
+        "goal_description": "在 solution.py 中实现 refund(order_id)：校验订单状态（已发货禁止直接退款，需抛出明确异常），将订单推进为退款中并完成退款流程至已退款，按订单明细回补库存且保证同一订单只回补一次；处理重复退款调用的幂等/异常语义。输出更新后的完整 solution.py。",
+        "required_tags": [
+          "python",
+          "coding"
+        ],
+        "aux_tags": [
+          "edge-case",
+          "algorithm"
+        ],
+        "preferred_role": "CoderAgent",
+        "depends_on": [
+          "payment_idempotency_code"
+        ],
+        "extra_constraints": "必须串行依赖 payment_idempotency_code，输出完整 solution.py；库存回补数量必须与 checkout 扣减数量一致。\n【精确接口契约】交付 solution.py，顶层定义类 MallService()（无参构造）。订单状态字符串固定为：'PENDING_PAYMENT'（待支付）、'PAID'（已支付）、'SHIPPED'（已发货）、'COMPLETED'（已完成）、'REFUNDED'（已退款）（退款中内部可经过 'REFUNDING' 但最终同步返回 REFUNDED）。方法：\n- add_product(product_id: str, stock: int, price: float) -> None：上架商品。\n- get_stock(product_id: str) -> int：查询当前可售库存。\n- checkout(user_id: str, cart_items: list[dict]) -> str：cart_items 元素形如 {\"product_id\": str, \"qty\": int}。校验所有商品存在、库存充足、qty>0 后原子扣减库存并创建状态为 'PENDING_PAYMENT' 的订单（任一商品库存不足则整单不成交、库存不变并抛 ValueError），返回非空字符串 order_id。\n- get_order(order_id: str) -> dict：返回含 `order_id`, `status`, `total_amount` (float) 的 dict；不存在抛 ValueError。\n- pay_callback(order_id: str, idempotency_key: str, success: bool = True) -> dict：第三方支付 Mock 回调，要求幂等。当 success=True 且订单当前为 'PENDING_PAYMENT'：首次处理将状态改为 'PAID'，返回 {\"processed\": True, \"status\": \"PAID\"}。对已是 'PAID'/'SHIPPED'/'REFUNDED' 等非待支付订单再次回调支付成功（无论 idempotency_key 是否相同）：不重复变更状态，返回 {\"processed\": False, \"status\": <当前状态>}。订单不存在抛 ValueError。\n- ship_order(order_id: str) -> None：仅 'PAID' 可发货转为 'SHIPPED'，其余状态抛 ValueError。\n- complete_order(order_id: str) -> None：仅 'SHIPPED' 可完成转为 'COMPLETED'，其余状态抛 ValueError。\n- refund(order_id: str) -> dict：申请并同步完成退款——仅 'PAID' 状态允许直接退款：状态变为 'REFUNDED' 并全额回补该订单所有商品库存，返回 {\"status\": \"REFUNDED\", \"refund_amount\": <订单金额 float>}。对已发货 'SHIPPED'、'COMPLETED'、未支付 'PENDING_PAYMENT' 或已退款 'REFUNDED' 订单申请退款一律抛 ValueError（已发货禁止直接退款、防重复退款）。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "integration_polish_code",
+        "title": "solution.py 集成收口与异常一致性完善",
+        "goal_description": "对 solution.py 做集成收口：统一异常类型与错误信息、补齐订单查询与库存查询公开方法、确保 checkout/pay_callback/refund 与状态机方法之间调用一致、补充模块级 docstring 与类型注解，输出最终完整可导入的 solution.py。",
+        "required_tags": [
+          "python",
+          "coding"
+        ],
+        "aux_tags": [
+          "debug"
+        ],
+        "preferred_role": "CoderAgent",
+        "depends_on": [
+          "refund_inventory_code"
+        ],
+        "extra_constraints": "必须串行依赖 refund_inventory_code，输出完整 solution.py；不得改变已约定的公开方法签名。\n【精确接口契约】交付 solution.py，顶层定义类 MallService()（无参构造）。订单状态字符串固定为：'PENDING_PAYMENT'（待支付）、'PAID'（已支付）、'SHIPPED'（已发货）、'COMPLETED'（已完成）、'REFUNDED'（已退款）（退款中内部可经过 'REFUNDING' 但最终同步返回 REFUNDED）。方法：\n- add_product(product_id: str, stock: int, price: float) -> None：上架商品。\n- get_stock(product_id: str) -> int：查询当前可售库存。\n- checkout(user_id: str, cart_items: list[dict]) -> str：cart_items 元素形如 {\"product_id\": str, \"qty\": int}。校验所有商品存在、库存充足、qty>0 后原子扣减库存并创建状态为 'PENDING_PAYMENT' 的订单（任一商品库存不足则整单不成交、库存不变并抛 ValueError），返回非空字符串 order_id。\n- get_order(order_id: str) -> dict：返回含 `order_id`, `status`, `total_amount` (float) 的 dict；不存在抛 ValueError。\n- pay_callback(order_id: str, idempotency_key: str, success: bool = True) -> dict：第三方支付 Mock 回调，要求幂等。当 success=True 且订单当前为 'PENDING_PAYMENT'：首次处理将状态改为 'PAID'，返回 {\"processed\": True, \"status\": \"PAID\"}。对已是 'PAID'/'SHIPPED'/'REFUNDED' 等非待支付订单再次回调支付成功（无论 idempotency_key 是否相同）：不重复变更状态，返回 {\"processed\": False, \"status\": <当前状态>}。订单不存在抛 ValueError。\n- ship_order(order_id: str) -> None：仅 'PAID' 可发货转为 'SHIPPED'，其余状态抛 ValueError。\n- complete_order(order_id: str) -> None：仅 'SHIPPED' 可完成转为 'COMPLETED'，其余状态抛 ValueError。\n- refund(order_id: str) -> dict：申请并同步完成退款——仅 'PAID' 状态允许直接退款：状态变为 'REFUNDED' 并全额回补该订单所有商品库存，返回 {\"status\": \"REFUNDED\", \"refund_amount\": <订单金额 float>}。对已发货 'SHIPPED'、'COMPLETED'、未支付 'PENDING_PAYMENT' 或已退款 'REFUNDED' 订单申请退款一律抛 ValueError（已发货禁止直接退款、防重复退款）。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "unit_tests",
+        "title": "核心流程与边界单元测试编写",
+        "goal_description": "编写 pytest 单元测试覆盖：checkout 正常结算与库存不足、订单状态机全部合法流转与非法流转、pay_callback 重复幂等键只处理一次且返回一致、refund 成功回补库存、已发货禁止直接退款、重复退款不重复回补库存。测试文件独立于 solution.py，通过 from solution import MallService 导入。",
         "required_tags": [
           "testing",
           "edge-case"
         ],
         "aux_tags": [
           "python",
-          "debug"
+          "coding"
         ],
         "preferred_role": "TesterAgent",
         "depends_on": [
-          "node_code_pay_refund"
+          "integration_polish_code",
+          "core_skeleton_code",
+          "state_machine_code",
+          "payment_idempotency_code",
+          "refund_inventory_code"
         ],
-        "extra_constraints": "测试需直接 from solution import MallService 导入验证；发现缺陷需给出可复现步骤。",
+        "extra_constraints": "测试文件不得修改 solution.py；每个用例需有明确断言。\n【精确接口契约】交付 solution.py，顶层定义类 MallService()（无参构造）。订单状态字符串固定为：'PENDING_PAYMENT'（待支付）、'PAID'（已支付）、'SHIPPED'（已发货）、'COMPLETED'（已完成）、'REFUNDED'（已退款）（退款中内部可经过 'REFUNDING' 但最终同步返回 REFUNDED）。方法：\n- add_product(product_id: str, stock: int, price: float) -> None：上架商品。\n- get_stock(product_id: str) -> int：查询当前可售库存。\n- checkout(user_id: str, cart_items: list[dict]) -> str：cart_items 元素形如 {\"product_id\": str, \"qty\": int}。校验所有商品存在、库存充足、qty>0 后原子扣减库存并创建状态为 'PENDING_PAYMENT' 的订单（任一商品库存不足则整单不成交、库存不变并抛 ValueError），返回非空字符串 order_id。\n- get_order(order_id: str) -> dict：返回含 `order_id`, `status`, `total_amount` (float) 的 dict；不存在抛 ValueError。\n- pay_callback(order_id: str, idempotency_key: str, success: bool = True) -> dict：第三方支付 Mock 回调，要求幂等。当 success=True 且订单当前为 'PENDING_PAYMENT'：首次处理将状态改为 'PAID'，返回 {\"processed\": True, \"status\": \"PAID\"}。对已是 'PAID'/'SHIPPED'/'REFUNDED' 等非待支付订单再次回调支付成功（无论 idempotency_key 是否相同）：不重复变更状态，返回 {\"processed\": False, \"status\": <当前状态>}。订单不存在抛 ValueError。\n- ship_order(order_id: str) -> None：仅 'PAID' 可发货转为 'SHIPPED'，其余状态抛 ValueError。\n- complete_order(order_id: str) -> None：仅 'SHIPPED' 可完成转为 'COMPLETED'，其余状态抛 ValueError。\n- refund(order_id: str) -> dict：申请并同步完成退款——仅 'PAID' 状态允许直接退款：状态变为 'REFUNDED' 并全额回补该订单所有商品库存，返回 {\"status\": \"REFUNDED\", \"refund_amount\": <订单金额 float>}。对已发货 'SHIPPED'、'COMPLETED'、未支付 'PENDING_PAYMENT' 或已退款 'REFUNDED' 订单申请退款一律抛 ValueError（已发货禁止直接退款、防重复退款）。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
@@ -159,22 +286,86 @@
         "hitl_reason": null
       },
       {
-        "node_id": "node_review_doc",
-        "title": "代码审查与工程文档汇总",
-        "goal_description": "审查 solution.py 的代码质量与安全规范（无硬编码密钥、无注入风险、异常处理完备），撰写 README 说明接口用法、状态机迁移表与幂等/退款设计要点。",
+        "node_id": "test_execution",
+        "title": "沙箱运行 pytest 与缺陷定位",
+        "goal_description": "在沙箱中运行 pytest 执行全部单元测试，记录通过/失败结果；对失败用例给出客观缺陷定位（涉及方法、触发条件、期望与实际行为），并输出验收结论报告。",
         "required_tags": [
-          "review",
-          "markdown"
+          "testing",
+          "debug"
         ],
         "aux_tags": [
-          "security",
+          "python"
+        ],
+        "preferred_role": "TesterAgent",
+        "depends_on": [
+          "unit_tests",
+          "core_skeleton_code",
+          "state_machine_code",
+          "payment_idempotency_code",
+          "refund_inventory_code",
+          "integration_polish_code"
+        ],
+        "extra_constraints": "必须给出客观验收结论，不得只描述不验证；失败需定位到具体方法。\n【精确接口契约】交付 solution.py，顶层定义类 MallService()（无参构造）。订单状态字符串固定为：'PENDING_PAYMENT'（待支付）、'PAID'（已支付）、'SHIPPED'（已发货）、'COMPLETED'（已完成）、'REFUNDED'（已退款）（退款中内部可经过 'REFUNDING' 但最终同步返回 REFUNDED）。方法：\n- add_product(product_id: str, stock: int, price: float) -> None：上架商品。\n- get_stock(product_id: str) -> int：查询当前可售库存。\n- checkout(user_id: str, cart_items: list[dict]) -> str：cart_items 元素形如 {\"product_id\": str, \"qty\": int}。校验所有商品存在、库存充足、qty>0 后原子扣减库存并创建状态为 'PENDING_PAYMENT' 的订单（任一商品库存不足则整单不成交、库存不变并抛 ValueError），返回非空字符串 order_id。\n- get_order(order_id: str) -> dict：返回含 `order_id`, `status`, `total_amount` (float) 的 dict；不存在抛 ValueError。\n- pay_callback(order_id: str, idempotency_key: str, success: bool = True) -> dict：第三方支付 Mock 回调，要求幂等。当 success=True 且订单当前为 'PENDING_PAYMENT'：首次处理将状态改为 'PAID'，返回 {\"processed\": True, \"status\": \"PAID\"}。对已是 'PAID'/'SHIPPED'/'REFUNDED' 等非待支付订单再次回调支付成功（无论 idempotency_key 是否相同）：不重复变更状态，返回 {\"processed\": False, \"status\": <当前状态>}。订单不存在抛 ValueError。\n- ship_order(order_id: str) -> None：仅 'PAID' 可发货转为 'SHIPPED'，其余状态抛 ValueError。\n- complete_order(order_id: str) -> None：仅 'SHIPPED' 可完成转为 'COMPLETED'，其余状态抛 ValueError。\n- refund(order_id: str) -> dict：申请并同步完成退款——仅 'PAID' 状态允许直接退款：状态变为 'REFUNDED' 并全额回补该订单所有商品库存，返回 {\"status\": \"REFUNDED\", \"refund_amount\": <订单金额 float>}。对已发货 'SHIPPED'、'COMPLETED'、未支付 'PENDING_PAYMENT' 或已退款 'REFUNDED' 订单申请退款一律抛 ValueError（已发货禁止直接退款、防重复退款）。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "code_review_security",
+        "title": "代码审查与安全规范检查",
+        "goal_description": "审查 solution.py 与测试代码：检查硬编码密钥/敏感信息、异常处理完整性、幂等键存储与库存回补逻辑正确性、状态机非法流转覆盖度，输出审查意见清单（问题分级：阻断/建议）。",
+        "required_tags": [
+          "review",
+          "security"
+        ],
+        "aux_tags": [
           "python"
         ],
         "preferred_role": "DocReviewerAgent",
         "depends_on": [
-          "node_test"
+          "test_execution"
         ],
-        "extra_constraints": "审查结论需明确列出通过项与遗留风险。",
+        "extra_constraints": "审查需覆盖幂等键、已发货禁退款、库存回补三个验收重点方向。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "readme_report",
+        "title": "工程 README 与验收报告撰写",
+        "goal_description": "撰写工程 README 报告：模块概述、MallService 公开接口说明（checkout/pay_callback/refund 及状态流转方法）、订单状态机流转图说明、幂等与退款库存回补设计说明、测试运行方式与验收结论汇总。",
+        "required_tags": [
+          "markdown",
+          "review"
+        ],
+        "aux_tags": [
+          "architecture"
+        ],
+        "preferred_role": "DocReviewerAgent",
+        "depends_on": [
+          "code_review_security"
+        ],
+        "extra_constraints": "README 需包含测试执行结果与审查意见处理情况。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,

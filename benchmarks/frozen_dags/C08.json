@@ -1,27 +1,27 @@
 {
   "case_id": "C08",
-  "frozen_at": "2026-12-24T13:40:10.566842+08:00",
+  "frozen_at": "2026-12-24T14:45:04.786608+08:00",
   "model": "deepseek-ai/DeepSeek-V4.1-Flash",
   "source": "Planner",
   "planner_attempts": 1,
-  "node_count": 4,
+  "node_count": 11,
   "dag": {
     "root_goal": "实现高并发积分排行榜模块 solution.py（Leaderboard 类，线程安全）：update_score(user_id, delta, ts=None) 增减积分，分数相同时先达到该分数者排前，支持 top_k(k)->list[tuple[user_id,score]]、rank(user_id) 与 snapshot() 生成不可变结算快照（后续加分不影响快照）。",
     "nodes": [
       {
-        "node_id": "design_leaderboard_api",
-        "title": "排行榜模块接口与数据结构设计",
-        "goal_description": "明确 Leaderboard 类的公开接口签名（update_score(user_id, delta, ts=None)、top_k(k)、rank(user_id)、snapshot()）及返回类型；设计内部数据结构与并发控制方案，重点定义同分排序规则（分数降序，同分按达成该分数的时间升序，时间相同按 user_id 稳定排序）与快照不可变语义，输出设计说明文档。",
+        "node_id": "node_requirements_analysis",
+        "title": "需求语义与并发边界分析",
+        "goal_description": "分析 Leaderboard 的语义边界：update_score(user_id, delta, ts=None) 的分数增减规则、同分时按首次达到该分数的逻辑时间排序、ts 缺省时的单调时间来源、top_k(k) 与 rank(user_id) 的返回约定、snapshot() 的不可变性与后续更新隔离要求；输出需求规格说明与关键边界用例清单（含负分、零分、重复用户、k 越界、未知用户 rank 等）。",
         "required_tags": [
-          "architecture",
-          "api"
+          "planning",
+          "decomposition"
         ],
         "aux_tags": [
-          "planning"
+          "architecture"
         ],
-        "preferred_role": "DesignerAgent",
+        "preferred_role": "PlannerAgent",
         "depends_on": [],
-        "extra_constraints": "所有类与函数定义在 solution.py 顶层，支持 from solution import Leaderboard；不引入第三方依赖，兼容 Python 3.11。",
+        "extra_constraints": "不写实现代码，只输出规格与边界清单；明确同分排序键为 (score desc, reached_ts asc, 稳定 tie-break)。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
@@ -37,27 +37,86 @@
         "hitl_reason": null
       },
       {
-        "node_id": "impl_leaderboard_core",
-        "title": "Leaderboard 核心实现",
-        "goal_description": "在 solution.py 中实现线程安全的 Leaderboard 类：update_score 支持正负 delta 与可选 ts（未提供时使用单调递增逻辑时钟），维护每个用户的当前分数与达成该分数的时间戳；实现 top_k(k) 返回按分数降序、同分按达成时间升序的 list[tuple[user_id, score]]；实现 rank(user_id) 返回 1-based 排名（不存在返回 None）；实现 snapshot() 返回不可变结算快照对象，后续 update_score 不影响已生成快照。",
+        "node_id": "node_architecture_design",
+        "title": "数据结构与并发架构设计",
+        "goal_description": "设计 Leaderboard 的内部数据结构与并发模型：分数索引结构、同分排序键维护、快照不可变表示（不可变映射/元组列表）、锁粒度选择（全局锁 vs 读写锁）与高并发下的性能取舍；输出模块边界说明、类与公开方法签名、内部辅助结构定义及复杂度分析。",
         "required_tags": [
-          "python",
+          "architecture",
+          "algorithm"
+        ],
+        "aux_tags": [
+          "api"
+        ],
+        "preferred_role": "DesignerAgent",
+        "depends_on": [
+          "node_requirements_analysis"
+        ],
+        "extra_constraints": "所有公开类与方法定义在 solution.py 顶层；仅使用 Python 标准库，兼容 Python 3.11。\n【精确接口契约】交付 solution.py，顶层定义类 Leaderboard()（无参构造，内部用 threading.Lock 保证线程安全）。方法：\n- update_score(user_id: str, delta: float, ts: float | None = None) -> float：给用户增加 delta 分（delta 可为负），返回用户最新积分（数值）。记录用户**达到当前分数的时间**：每次积分发生变化（新分数 != 旧分数）时更新 reached_ts 为 ts（ts 为 None 用 time.time()）；新用户首次以非零分注册同理记录 ts。同分排名规则：积分相同时，reached_ts 更早（先达到该分数）者排前；reached_ts 也相同时按 user_id 字符串字典序升序排前。\n- top_k(k: int) -> list[tuple[str, float]]：返回积分前 k 名的二元组列表 `[(user_id, score), ...]`（k<=0 返回 []，不足 k 人返回全部），严格按上述排序。\n- rank(user_id: str) -> int | None：返回该用户从 1 开始的排名（第 1 名为 1），用户不存在返回 None。\n- snapshot() -> dict：生成不可变结算快照——返回一个**独立深拷贝的普通 dict `{user_id: score}`**，后续调用 update_score 绝不影响已返回的快照内容。\n排序与排名必须严格一致（top_k 中第 i 个元素的 rank 即为 i+1）。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_api_contract_design",
+        "title": "公开接口契约与异常约定设计",
+        "goal_description": "细化 solution.py 中 Leaderboard 的公开接口契约：update_score(user_id, delta, ts=None) 的参数类型与返回值、top_k(k) 返回 list[tuple[user_id, score]] 的排序与 k 边界行为、rank(user_id) 的排名基准（1-based）与未知用户处理、snapshot() 返回对象的类型与只读语义；输出接口文档与错误处理约定。",
+        "required_tags": [
+          "api",
+          "architecture"
+        ],
+        "aux_tags": [
+          "markdown"
+        ],
+        "preferred_role": "DesignerAgent",
+        "depends_on": [
+          "node_architecture_design"
+        ],
+        "extra_constraints": "接口签名必须与用户需求完全一致，不得增删必填参数；明确 snapshot 返回不可变结构（如 tuple 或只读视图）。\n【精确接口契约】交付 solution.py，顶层定义类 Leaderboard()（无参构造，内部用 threading.Lock 保证线程安全）。方法：\n- update_score(user_id: str, delta: float, ts: float | None = None) -> float：给用户增加 delta 分（delta 可为负），返回用户最新积分（数值）。记录用户**达到当前分数的时间**：每次积分发生变化（新分数 != 旧分数）时更新 reached_ts 为 ts（ts 为 None 用 time.time()）；新用户首次以非零分注册同理记录 ts。同分排名规则：积分相同时，reached_ts 更早（先达到该分数）者排前；reached_ts 也相同时按 user_id 字符串字典序升序排前。\n- top_k(k: int) -> list[tuple[str, float]]：返回积分前 k 名的二元组列表 `[(user_id, score), ...]`（k<=0 返回 []，不足 k 人返回全部），严格按上述排序。\n- rank(user_id: str) -> int | None：返回该用户从 1 开始的排名（第 1 名为 1），用户不存在返回 None。\n- snapshot() -> dict：生成不可变结算快照——返回一个**独立深拷贝的普通 dict `{user_id: score}`**，后续调用 update_score 绝不影响已返回的快照内容。\n排序与排名必须严格一致（top_k 中第 i 个元素的 rank 即为 i+1）。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_core_storage_impl",
+        "title": "核心存储与同分排序实现",
+        "goal_description": "在 solution.py 中实现 Leaderboard 的核心存储层：用户分数表、同分排序键维护（分数降序 + 首次达到该分数的逻辑时间升序 + 稳定 tie-break）、update_score 的增减与重排逻辑、ts 缺省时的单调递增逻辑时钟；输出可导入的 solution.py 初版（含类骨架与核心更新逻辑）。",
+        "required_tags": [
           "coding",
           "algorithm"
         ],
         "aux_tags": [
-          "debug"
+          "python"
         ],
         "preferred_role": "CoderAgent",
         "depends_on": [
-          "design_leaderboard_api"
+          "node_api_contract_design"
         ],
-        "extra_constraints": "使用 threading.RLock 或等价锁保证并发安全；快照需深拷贝或写时复制，禁止暴露内部可变结构；不得硬编码测试数据。",
+        "extra_constraints": "必须输出完整可导入的 solution.py；同分排序必须严格按达成时间先后；不得使用第三方库。\n【精确接口契约】交付 solution.py，顶层定义类 Leaderboard()（无参构造，内部用 threading.Lock 保证线程安全）。方法：\n- update_score(user_id: str, delta: float, ts: float | None = None) -> float：给用户增加 delta 分（delta 可为负），返回用户最新积分（数值）。记录用户**达到当前分数的时间**：每次积分发生变化（新分数 != 旧分数）时更新 reached_ts 为 ts（ts 为 None 用 time.time()）；新用户首次以非零分注册同理记录 ts。同分排名规则：积分相同时，reached_ts 更早（先达到该分数）者排前；reached_ts 也相同时按 user_id 字符串字典序升序排前。\n- top_k(k: int) -> list[tuple[str, float]]：返回积分前 k 名的二元组列表 `[(user_id, score), ...]`（k<=0 返回 []，不足 k 人返回全部），严格按上述排序。\n- rank(user_id: str) -> int | None：返回该用户从 1 开始的排名（第 1 名为 1），用户不存在返回 None。\n- snapshot() -> dict：生成不可变结算快照——返回一个**独立深拷贝的普通 dict `{user_id: score}`**，后续调用 update_score 绝不影响已返回的快照内容。\n排序与排名必须严格一致（top_k 中第 i 个元素的 rank 即为 i+1）。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
         "retry_count": 0,
-        "timeout_sec": 180,
+        "timeout_sec": 240,
         "status": "PENDING",
         "context_version": 1,
         "row_version": 1,
@@ -68,27 +127,86 @@
         "hitl_reason": null
       },
       {
-        "node_id": "test_leaderboard",
-        "title": "边界与并发单元测试验证",
-        "goal_description": "编写 pytest 用例覆盖：同分按达成时间先后排序、分数更新后重排、负分与归零、top_k 边界（k=0、k 大于用户数、k 为负）、rank 对不存在用户、snapshot 生成后继续 update_score 不影响快照内容、多线程并发 update_score 与读取的一致性；在沙箱运行 pytest 并给出客观验收结论与缺陷定位。（涉及核心代码文件 solution.py）",
+        "node_id": "node_query_impl",
+        "title": "top_k 与 rank 查询实现",
+        "goal_description": "在已有 solution.py 基础上完善 top_k(k) 与 rank(user_id) 实现：top_k 按排序规则返回前 k 个 (user_id, score) 元组列表并正确处理 k<=0、k 超过用户数等边界；rank 返回 1-based 排名并定义未知用户行为；输出更新后的完整 solution.py。",
         "required_tags": [
-          "testing",
-          "edge-case",
+          "coding",
+          "algorithm"
+        ],
+        "aux_tags": [
+          "python"
+        ],
+        "preferred_role": "CoderAgent",
+        "depends_on": [
+          "node_core_storage_impl"
+        ],
+        "extra_constraints": "必须在上游完整代码基础上完善并输出完整 solution.py，不得删除已有核心逻辑。\n【精确接口契约】交付 solution.py，顶层定义类 Leaderboard()（无参构造，内部用 threading.Lock 保证线程安全）。方法：\n- update_score(user_id: str, delta: float, ts: float | None = None) -> float：给用户增加 delta 分（delta 可为负），返回用户最新积分（数值）。记录用户**达到当前分数的时间**：每次积分发生变化（新分数 != 旧分数）时更新 reached_ts 为 ts（ts 为 None 用 time.time()）；新用户首次以非零分注册同理记录 ts。同分排名规则：积分相同时，reached_ts 更早（先达到该分数）者排前；reached_ts 也相同时按 user_id 字符串字典序升序排前。\n- top_k(k: int) -> list[tuple[str, float]]：返回积分前 k 名的二元组列表 `[(user_id, score), ...]`（k<=0 返回 []，不足 k 人返回全部），严格按上述排序。\n- rank(user_id: str) -> int | None：返回该用户从 1 开始的排名（第 1 名为 1），用户不存在返回 None。\n- snapshot() -> dict：生成不可变结算快照——返回一个**独立深拷贝的普通 dict `{user_id: score}`**，后续调用 update_score 绝不影响已返回的快照内容。\n排序与排名必须严格一致（top_k 中第 i 个元素的 rank 即为 i+1）。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 240,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_snapshot_impl",
+        "title": "不可变结算快照实现",
+        "goal_description": "在 solution.py 中实现 snapshot()：生成不可变结算快照，包含当前排名与分数信息，后续 update_score 不得影响已生成快照；快照对象应支持只读访问排名与分数（如提供 top_k/rank 等价只读查询或不可变序列），并保证快照生成过程线程安全；输出更新后的完整 solution.py。",
+        "required_tags": [
+          "coding",
+          "python"
+        ],
+        "aux_tags": [
+          "algorithm"
+        ],
+        "preferred_role": "CoderAgent",
+        "depends_on": [
+          "node_query_impl"
+        ],
+        "extra_constraints": "快照必须深拷贝或使用不可变结构，禁止与内部可变状态共享引用；输出完整 solution.py。\n【精确接口契约】交付 solution.py，顶层定义类 Leaderboard()（无参构造，内部用 threading.Lock 保证线程安全）。方法：\n- update_score(user_id: str, delta: float, ts: float | None = None) -> float：给用户增加 delta 分（delta 可为负），返回用户最新积分（数值）。记录用户**达到当前分数的时间**：每次积分发生变化（新分数 != 旧分数）时更新 reached_ts 为 ts（ts 为 None 用 time.time()）；新用户首次以非零分注册同理记录 ts。同分排名规则：积分相同时，reached_ts 更早（先达到该分数）者排前；reached_ts 也相同时按 user_id 字符串字典序升序排前。\n- top_k(k: int) -> list[tuple[str, float]]：返回积分前 k 名的二元组列表 `[(user_id, score), ...]`（k<=0 返回 []，不足 k 人返回全部），严格按上述排序。\n- rank(user_id: str) -> int | None：返回该用户从 1 开始的排名（第 1 名为 1），用户不存在返回 None。\n- snapshot() -> dict：生成不可变结算快照——返回一个**独立深拷贝的普通 dict `{user_id: score}`**，后续调用 update_score 绝不影响已返回的快照内容。\n排序与排名必须严格一致（top_k 中第 i 个元素的 rank 即为 i+1）。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 240,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_concurrency_impl",
+        "title": "线程安全与高并发加固",
+        "goal_description": "在 solution.py 中加固线程安全：为 update_score、top_k、rank、snapshot 加锁或采用读写锁策略，保证并发更新下排序键与快照一致性，避免死锁与锁内重入问题；补充必要的内部辅助方法与注释；输出最终完整 solution.py。",
+        "required_tags": [
+          "coding",
           "debug"
         ],
         "aux_tags": [
           "python"
         ],
-        "preferred_role": "TesterAgent",
+        "preferred_role": "CoderAgent",
         "depends_on": [
-          "impl_leaderboard_core"
+          "node_snapshot_impl"
         ],
-        "extra_constraints": "测试文件与 solution.py 分离，通过 from solution import Leaderboard 导入；并发测试需设置合理超时避免死锁。",
+        "extra_constraints": "仅使用标准库 threading；锁粒度需在注释中说明；输出完整 solution.py。\n【精确接口契约】交付 solution.py，顶层定义类 Leaderboard()（无参构造，内部用 threading.Lock 保证线程安全）。方法：\n- update_score(user_id: str, delta: float, ts: float | None = None) -> float：给用户增加 delta 分（delta 可为负），返回用户最新积分（数值）。记录用户**达到当前分数的时间**：每次积分发生变化（新分数 != 旧分数）时更新 reached_ts 为 ts（ts 为 None 用 time.time()）；新用户首次以非零分注册同理记录 ts。同分排名规则：积分相同时，reached_ts 更早（先达到该分数）者排前；reached_ts 也相同时按 user_id 字符串字典序升序排前。\n- top_k(k: int) -> list[tuple[str, float]]：返回积分前 k 名的二元组列表 `[(user_id, score), ...]`（k<=0 返回 []，不足 k 人返回全部），严格按上述排序。\n- rank(user_id: str) -> int | None：返回该用户从 1 开始的排名（第 1 名为 1），用户不存在返回 None。\n- snapshot() -> dict：生成不可变结算快照——返回一个**独立深拷贝的普通 dict `{user_id: score}`**，后续调用 update_score 绝不影响已返回的快照内容。\n排序与排名必须严格一致（top_k 中第 i 个元素的 rank 即为 i+1）。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
         "retry_count": 0,
-        "timeout_sec": 180,
+        "timeout_sec": 240,
         "status": "PENDING",
         "context_version": 1,
         "row_version": 1,
@@ -99,23 +217,120 @@
         "hitl_reason": null
       },
       {
-        "node_id": "review_and_docs",
-        "title": "代码审查与工程文档",
-        "goal_description": "审查 solution.py 的线程安全实现、快照不可变性、是否存在硬编码或安全隐患，核对接口与设计一致；撰写 README 说明模块用法、排序规则、并发语义与测试运行方式。",
+        "node_id": "node_unit_tests",
+        "title": "边界单元测试编写与运行",
+        "goal_description": "编写 pytest 测试覆盖：同分按达成时间先后排序、分数更新后重排、负分与零分、重复用户多次更新、top_k 的 k 边界、rank 未知用户、snapshot 生成后后续加分不影响快照、多线程并发更新一致性；在沙箱运行 pytest 并输出客观验收结论与缺陷定位。",
+        "required_tags": [
+          "testing",
+          "edge-case"
+        ],
+        "aux_tags": [
+          "python",
+          "debug"
+        ],
+        "preferred_role": "TesterAgent",
+        "depends_on": [
+          "node_concurrency_impl",
+          "node_core_storage_impl",
+          "node_query_impl",
+          "node_snapshot_impl"
+        ],
+        "extra_constraints": "测试文件独立于 solution.py；必须实际运行 pytest 并给出通过/失败明细。\n【精确接口契约】交付 solution.py，顶层定义类 Leaderboard()（无参构造，内部用 threading.Lock 保证线程安全）。方法：\n- update_score(user_id: str, delta: float, ts: float | None = None) -> float：给用户增加 delta 分（delta 可为负），返回用户最新积分（数值）。记录用户**达到当前分数的时间**：每次积分发生变化（新分数 != 旧分数）时更新 reached_ts 为 ts（ts 为 None 用 time.time()）；新用户首次以非零分注册同理记录 ts。同分排名规则：积分相同时，reached_ts 更早（先达到该分数）者排前；reached_ts 也相同时按 user_id 字符串字典序升序排前。\n- top_k(k: int) -> list[tuple[str, float]]：返回积分前 k 名的二元组列表 `[(user_id, score), ...]`（k<=0 返回 []，不足 k 人返回全部），严格按上述排序。\n- rank(user_id: str) -> int | None：返回该用户从 1 开始的排名（第 1 名为 1），用户不存在返回 None。\n- snapshot() -> dict：生成不可变结算快照——返回一个**独立深拷贝的普通 dict `{user_id: score}`**，后续调用 update_score 绝不影响已返回的快照内容。\n排序与排名必须严格一致（top_k 中第 i 个元素的 rank 即为 i+1）。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 300,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_concurrency_stress_test",
+        "title": "并发压力与快照隔离验证",
+        "goal_description": "编写并运行多线程压力测试：多线程并发 update_score 与 top_k/rank/snapshot 交叉调用，验证无数据竞争、无异常、最终排名与串行结果一致，且已生成快照内容在并发更新后保持不变；输出压力测试结果与性能观察。",
+        "required_tags": [
+          "testing",
+          "debug"
+        ],
+        "aux_tags": [
+          "python",
+          "edge-case"
+        ],
+        "preferred_role": "TesterAgent",
+        "depends_on": [
+          "node_unit_tests",
+          "node_core_storage_impl",
+          "node_query_impl",
+          "node_snapshot_impl",
+          "node_concurrency_impl"
+        ],
+        "extra_constraints": "使用 threading 构造并发场景，测试需可重复运行且不依赖随机失败。\n【精确接口契约】交付 solution.py，顶层定义类 Leaderboard()（无参构造，内部用 threading.Lock 保证线程安全）。方法：\n- update_score(user_id: str, delta: float, ts: float | None = None) -> float：给用户增加 delta 分（delta 可为负），返回用户最新积分（数值）。记录用户**达到当前分数的时间**：每次积分发生变化（新分数 != 旧分数）时更新 reached_ts 为 ts（ts 为 None 用 time.time()）；新用户首次以非零分注册同理记录 ts。同分排名规则：积分相同时，reached_ts 更早（先达到该分数）者排前；reached_ts 也相同时按 user_id 字符串字典序升序排前。\n- top_k(k: int) -> list[tuple[str, float]]：返回积分前 k 名的二元组列表 `[(user_id, score), ...]`（k<=0 返回 []，不足 k 人返回全部），严格按上述排序。\n- rank(user_id: str) -> int | None：返回该用户从 1 开始的排名（第 1 名为 1），用户不存在返回 None。\n- snapshot() -> dict：生成不可变结算快照——返回一个**独立深拷贝的普通 dict `{user_id: score}`**，后续调用 update_score 绝不影响已返回的快照内容。\n排序与排名必须严格一致（top_k 中第 i 个元素的 rank 即为 i+1）。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 300,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_code_review",
+        "title": "代码审查与安全规范检查",
+        "goal_description": "审查 solution.py 与测试代码：检查硬编码密钥、注入风险、锁使用正确性、快照不可变性是否被绕过、异常处理与边界覆盖；输出审查意见清单与需修复项。",
         "required_tags": [
           "review",
-          "security",
-          "markdown"
+          "security"
         ],
         "aux_tags": [
           "python"
         ],
         "preferred_role": "DocReviewerAgent",
         "depends_on": [
-          "impl_leaderboard_core",
-          "test_leaderboard"
+          "node_concurrency_stress_test"
         ],
-        "extra_constraints": "审查结论需明确指出同分排序与快照隔离是否满足需求。",
+        "extra_constraints": "审查结论需逐条对应到具体代码位置或测试用例。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 240,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_docs_report",
+        "title": "工程 README 与验收报告撰写",
+        "goal_description": "撰写工程 README 与验收报告：说明 Leaderboard 的接口用法、同分排序规则、快照语义、并发模型与复杂度、测试运行方式与验收结论；汇总审查意见与遗留风险。",
+        "required_tags": [
+          "markdown",
+          "review"
+        ],
+        "aux_tags": [
+          "python"
+        ],
+        "preferred_role": "DocReviewerAgent",
+        "depends_on": [
+          "node_code_review"
+        ],
+        "extra_constraints": "文档需包含可直接复制运行的示例代码片段。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,

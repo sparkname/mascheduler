@@ -1,0 +1,35 @@
+id: S07
+case_id: S07
+title: JSON 扁平化与还原
+level: easy
+level_label: 简单
+kind: module
+requirement: 实现嵌套 dict/list 到点分隔路径键值对的 flatten 与逆操作 unflatten，处理数组下标
+preferred_role_hints:
+- python
+- coding
+- algorithm
+expected_file: solution.py
+expected_signature: solution.py
+contract_prompt: '交付 solution.py，顶层定义函数 flatten(obj: dict) -> dict 与 unflatten(flat:
+  dict) -> dict。路径格式：嵌套 dict 键以英文句点 `.` 连接；list 数组下标使用纯十进制整数段（不带方括号），如 `{"a": [{"b":
+  2}]}` -> `{"a.0.b": 2}`，即数组索引段为 `"0"`, `"1"`, ...。
+
+  空容器保留规则：值为空 dict `{}` 时保留映射为 `{路径: {}}`，值为空 list `[]` 时保留映射为 `{路径: []}`（含嵌套内部的空容器）；顶层空
+  dict 返回 `{}`。unflatten 逆运算：键路径中非首段且全为十进制数字的段视为数组下标（自动补齐中间缺失下标为 None 或不越界填充），其余段为
+  dict 键；必须满足 unflatten(flatten(obj)) == obj（普通嵌套 dict/list/标量/None/布尔/数字/字符串及嵌套空容器、中文键）。'
+score_threshold: 0.85
+score_weights:
+  pytest: 0.5
+  acceptance: 0.3
+  static: 0.2
+success_rule: CaseScore >= 0.85 and PytestPassRate > 0
+test_focus: 密封 pytest（test_case.py）+ 非 pytest 验收点（checks.py）+ AST 静态规则
+acceptance_rules:
+- type: entry_file
+  path: solution.py
+  min_bytes: 120
+- type: schema_tokens
+  tokens:
+  - flatten
+  - unflatten

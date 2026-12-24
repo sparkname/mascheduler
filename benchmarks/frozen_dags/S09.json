@@ -1,45 +1,17 @@
 {
   "case_id": "S09",
-  "frozen_at": "2026-12-24T13:39:48.541821+08:00",
+  "frozen_at": "2026-12-24T14:45:04.703384+08:00",
   "model": "deepseek-ai/DeepSeek-V4.1-Flash",
   "source": "Planner",
   "planner_attempts": 1,
-  "node_count": 5,
+  "node_count": 4,
   "dag": {
     "root_goal": "实现优先级任务队列模块 solution.py，提供 PriorityTaskQueue 类，支持 push(task_id, priority, payload=None, delay_seconds=0.0) 和 pop(now=None)（高优先级数值大者优先，同优先级 FIFO，延迟任务到期前不出队，并支持 peek_ready(now=None)）。",
     "nodes": [
       {
-        "node_id": "node_plan",
-        "title": "需求分析与任务拆解",
-        "goal_description": "明确 PriorityTaskQueue 的接口语义、优先级比较规则、同优先级 FIFO 规则、延迟任务到期判定规则与 peek_ready 行为，输出实现与验收要点清单。",
-        "required_tags": [
-          "planning",
-          "decomposition"
-        ],
-        "aux_tags": [
-          "architecture"
-        ],
-        "preferred_role": "PlannerAgent",
-        "depends_on": [],
-        "extra_constraints": "所有核心类与函数必须定义在 solution.py 顶层，便于 from solution import PriorityTaskQueue。",
-        "manual_agent_id": null,
-        "model_tier": "main",
-        "max_retries": 3,
-        "retry_count": 0,
-        "timeout_sec": 180,
-        "status": "PENDING",
-        "context_version": 1,
-        "row_version": 1,
-        "assigned_agent_id": null,
-        "critic_score": null,
-        "blocked_by_hitl": false,
-        "output_ref": null,
-        "hitl_reason": null
-      },
-      {
         "node_id": "node_design",
-        "title": "队列数据结构与接口设计",
-        "goal_description": "设计 PriorityTaskQueue 的内部数据结构与公开接口契约，明确 push(task_id, priority, payload=None, delay_seconds=0.0)、pop(now=None)、peek_ready(now=None) 的参数、返回值与异常行为，并说明延迟任务到期判定与同优先级 FIFO 的实现方案。",
+        "title": "接口与数据结构设计",
+        "goal_description": "明确 PriorityTaskQueue 的公开接口签名与语义：push(task_id, priority, payload=None, delay_seconds=0.0)、pop(now=None)、peek_ready(now=None)；定义内部数据结构（优先级堆/有序结构 + 同优先级 FIFO 序号 + 延迟任务到期时间戳），说明 now 参数缺省时使用 time.time()、延迟任务到期前不可出队、peek_ready 不改变队列状态、空队列 pop 返回 None 等边界行为，输出接口与数据结构设计说明。",
         "required_tags": [
           "architecture",
           "api"
@@ -48,10 +20,8 @@
           "algorithm"
         ],
         "preferred_role": "DesignerAgent",
-        "depends_on": [
-          "node_plan"
-        ],
-        "extra_constraints": "接口签名必须与需求完全一致；now 为 None 时使用当前时间；延迟任务到期前不得出队。",
+        "depends_on": [],
+        "extra_constraints": "所有类与函数定义在 solution.py 顶层，便于 from solution import PriorityTaskQueue；仅使用 Python 标准库，兼容 Python 3.11。\n【精确接口契约】交付 solution.py，顶层定义类 PriorityTaskQueue()（可无参构造）。方法签名：\n- push(self, task_id: str, priority: float, payload=None, delay_seconds: float = 0.0, now: float | None = None) -> None：now 为基准时间（None 用 time.time()），任务在时刻 ready_ts = now + delay_seconds 到期；\n- pop(self, now: float | None = None)：返回已到期任务中最高优先级的一个 (task_id, payload) 元组并从队列移除，无到期任务返回 None；\n- peek_ready(self, now: float | None = None)：返回将被 pop 的同一元组但不移除，无到期任务返回 None；\n- __len__(self) -> int：返回队列中所有剩余任务数（含尚未到期的延迟任务）。\n排序规则：priority 数值越大优先级越高；相同 priority 严格按 push 先后顺序（FIFO）出队；尚未到期（ready_ts > now）的高优先级任务不得阻塞已到期低优先级任务；ready_ts == now 时视为已到期可出队。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
@@ -67,9 +37,9 @@
         "hitl_reason": null
       },
       {
-        "node_id": "node_impl",
+        "node_id": "node_impl_queue",
         "title": "PriorityTaskQueue 核心实现",
-        "goal_description": "在 solution.py 顶层实现 PriorityTaskQueue 类及 push、pop、peek_ready 方法，保证高优先级数值大者优先、同优先级 FIFO、延迟任务到期前不出队，并处理空队列与 now 参数。",
+        "goal_description": "在 solution.py 中实现 PriorityTaskQueue 类：push 支持 task_id、priority、payload、delay_seconds，记录入队序号以保证同优先级 FIFO；pop(now=None) 返回当前已到期任务中优先级最高者（同优先级按入队顺序），延迟任务在到期前不出队，无可用任务返回 None；peek_ready(now=None) 返回下一个将出队的任务但不移除；now 缺省使用当前时间。输出完整可导入的 solution.py。",
         "required_tags": [
           "python",
           "coding",
@@ -82,7 +52,7 @@
         "depends_on": [
           "node_design"
         ],
-        "extra_constraints": "仅使用 Python 标准库；所有核心类与函数定义在 solution.py 顶层；不得硬编码测试数据。",
+        "extra_constraints": "仅使用标准库；类与函数定义在 solution.py 顶层；不得硬编码测试数据；保证延迟任务到期前不被 pop/peek_ready 返回。\n【精确接口契约】交付 solution.py，顶层定义类 PriorityTaskQueue()（可无参构造）。方法签名：\n- push(self, task_id: str, priority: float, payload=None, delay_seconds: float = 0.0, now: float | None = None) -> None：now 为基准时间（None 用 time.time()），任务在时刻 ready_ts = now + delay_seconds 到期；\n- pop(self, now: float | None = None)：返回已到期任务中最高优先级的一个 (task_id, payload) 元组并从队列移除，无到期任务返回 None；\n- peek_ready(self, now: float | None = None)：返回将被 pop 的同一元组但不移除，无到期任务返回 None；\n- __len__(self) -> int：返回队列中所有剩余任务数（含尚未到期的延迟任务）。\n排序规则：priority 数值越大优先级越高；相同 priority 严格按 push 先后顺序（FIFO）出队；尚未到期（ready_ts > now）的高优先级任务不得阻塞已到期低优先级任务；ready_ts == now 时视为已到期可出队。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
@@ -98,9 +68,9 @@
         "hitl_reason": null
       },
       {
-        "node_id": "node_test",
-        "title": "边界单元测试与验收验证",
-        "goal_description": "编写并运行 pytest 单元测试，覆盖不同优先级出队顺序、同优先级 FIFO、延迟任务未到期不出队、到期后可出队、peek_ready 行为、空队列与 now 参数等边界场景，给出客观验收结论与缺陷定位。（涉及核心代码文件 solution.py）",
+        "node_id": "node_test_queue",
+        "title": "边界单元测试与验收",
+        "goal_description": "编写并运行 pytest 测试覆盖：不同优先级出队顺序（数值大者优先）、同优先级 FIFO、delay_seconds 未到期不出队与到期后可出队、peek_ready 不改变队列状态、空队列 pop 返回 None、now 参数显式传入的时间控制、payload 透传等边界场景，给出客观验收结论与缺陷定位。",
         "required_tags": [
           "testing",
           "edge-case",
@@ -111,9 +81,9 @@
         ],
         "preferred_role": "TesterAgent",
         "depends_on": [
-          "node_impl"
+          "node_impl_queue"
         ],
-        "extra_constraints": "测试需直接 from solution import PriorityTaskQueue；重点验证隐藏验收方向：不同优先级出队顺序、同优先级 FIFO、延迟不到期不出队。",
+        "extra_constraints": "测试通过 from solution import PriorityTaskQueue 导入；使用显式 now 参数避免依赖真实时钟导致的不稳定。\n【精确接口契约】交付 solution.py，顶层定义类 PriorityTaskQueue()（可无参构造）。方法签名：\n- push(self, task_id: str, priority: float, payload=None, delay_seconds: float = 0.0, now: float | None = None) -> None：now 为基准时间（None 用 time.time()），任务在时刻 ready_ts = now + delay_seconds 到期；\n- pop(self, now: float | None = None)：返回已到期任务中最高优先级的一个 (task_id, payload) 元组并从队列移除，无到期任务返回 None；\n- peek_ready(self, now: float | None = None)：返回将被 pop 的同一元组但不移除，无到期任务返回 None；\n- __len__(self) -> int：返回队列中所有剩余任务数（含尚未到期的延迟任务）。\n排序规则：priority 数值越大优先级越高；相同 priority 严格按 push 先后顺序（FIFO）出队；尚未到期（ready_ts > now）的高优先级任务不得阻塞已到期低优先级任务；ready_ts == now 时视为已到期可出队。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
@@ -129,9 +99,9 @@
         "hitl_reason": null
       },
       {
-        "node_id": "node_review",
+        "node_id": "node_review_doc",
         "title": "代码审查与工程文档",
-        "goal_description": "审查 solution.py 的接口一致性、边界处理与安全规范，确认无硬编码密钥或注入风险，并撰写 README 说明模块用法、复杂度与验收结果。",
+        "goal_description": "审查 solution.py 的代码质量与安全规范（无硬编码密钥、无危险动态执行、异常与边界处理合理），核对接口与设计一致，并撰写 README 说明模块用法、接口语义、复杂度与测试结论。",
         "required_tags": [
           "review",
           "security",
@@ -142,10 +112,9 @@
         ],
         "preferred_role": "DocReviewerAgent",
         "depends_on": [
-          "node_impl",
-          "node_test"
+          "node_test_queue"
         ],
-        "extra_constraints": "文档需说明 push/pop/peek_ready 的语义与延迟任务处理规则。",
+        "extra_constraints": "文档需包含 push/pop/peek_ready 的调用示例与延迟任务行为说明。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,

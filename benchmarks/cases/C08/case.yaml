@@ -1,0 +1,49 @@
+id: C08
+case_id: C08
+title: 实时排行榜与积分结算
+level: hard
+level_label: 复杂
+kind: module
+requirement: 实现基于有序跳表或堆的高并发积分排行榜（支持分数相同时按先达到者排前）、Top-K 查询与结算快照
+preferred_role_hints:
+- python
+- coding
+- algorithm
+expected_file: solution.py
+expected_signature: solution.py
+contract_prompt: '交付 solution.py，顶层定义类 Leaderboard()（无参构造，内部用 threading.Lock 保证线程安全）。方法：
+
+  - update_score(user_id: str, delta: float, ts: float | None = None) -> float：给用户增加
+  delta 分（delta 可为负），返回用户最新积分（数值）。记录用户**达到当前分数的时间**：每次积分发生变化（新分数 != 旧分数）时更新 reached_ts
+  为 ts（ts 为 None 用 time.time()）；新用户首次以非零分注册同理记录 ts。同分排名规则：积分相同时，reached_ts 更早（先达到该分数）者排前；reached_ts
+  也相同时按 user_id 字符串字典序升序排前。
+
+  - top_k(k: int) -> list[tuple[str, float]]：返回积分前 k 名的二元组列表 `[(user_id, score), ...]`（k<=0
+  返回 []，不足 k 人返回全部），严格按上述排序。
+
+  - rank(user_id: str) -> int | None：返回该用户从 1 开始的排名（第 1 名为 1），用户不存在返回 None。
+
+  - snapshot() -> dict：生成不可变结算快照——返回一个**独立深拷贝的普通 dict `{user_id: score}`**，后续调用 update_score
+  绝不影响已返回的快照内容。
+
+  排序与排名必须严格一致（top_k 中第 i 个元素的 rank 即为 i+1）。'
+score_threshold: 0.85
+score_weights:
+  pytest: 0.5
+  acceptance: 0.3
+  static: 0.2
+success_rule: CaseScore >= 0.85 and PytestPassRate > 0
+test_focus: 密封 pytest（test_case.py）+ 非 pytest 验收点（checks.py）+ AST 静态规则
+acceptance_rules:
+- type: entry_file
+  path: solution.py
+  min_bytes: 180
+- type: regex
+  name: 线程安全锁保护
+  pattern: \bLock\b|RLock
+  must: true
+- type: schema_tokens
+  tokens:
+  - update_score
+  - top_k
+  - snapshot

@@ -1,17 +1,17 @@
 {
   "case_id": "C07",
-  "frozen_at": "2026-12-24T13:40:16.307211+08:00",
+  "frozen_at": "2026-12-24T14:45:04.782477+08:00",
   "model": "deepseek-ai/DeepSeek-V4.1-Flash",
   "source": "Planner",
   "planner_attempts": 1,
-  "node_count": 9,
+  "node_count": 10,
   "dag": {
     "root_goal": "实现 API 网关核心中间件 FastAPI 应用（app/main.py 暴露 app）：支持路由映射转发（本地模拟后端 handler 字典路由）、Bearer Token 鉴权（无 Token 或错误 Token 401，可用配置 token）、按路由维度限流（触发 429）、请求日志落盘/内存查询接口与响应耗时 X-Response-Time 响应头。",
     "nodes": [
       {
-        "node_id": "node_plan",
+        "node_id": "node_requirements_plan",
         "title": "需求拆解与模块边界规划",
-        "goal_description": "分析需求，明确网关中间件各模块边界（路由转发、鉴权、限流、日志、响应头）及依赖关系，输出任务拆解与验收要点清单。",
+        "goal_description": "将用户需求拆解为可实现的模块边界与验收要点：路由转发（本地 handler 字典）、Bearer Token 鉴权（401）、按路由限流（429）、请求日志落盘与内存查询接口、X-Response-Time 响应头、未知路由 404；明确各子模块文件路径与入口 app/main.py 的集成方式，输出规划说明文档。",
         "required_tags": [
           "planning",
           "decomposition"
@@ -21,7 +21,7 @@
         ],
         "preferred_role": "PlannerAgent",
         "depends_on": [],
-        "extra_constraints": "产物入口固定为 app/main.py 并暴露 app 对象；沙箱断网，数据库仅用 SQLite 内存或临时文件。",
+        "extra_constraints": "明确入口固定为 app/main.py 且暴露 FastAPI 对象 app；列出隐藏验收关注点：无 Token 401、未知路由 404、限流 429、X-Response-Time 响应头。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
@@ -37,22 +37,21 @@
         "hitl_reason": null
       },
       {
-        "node_id": "node_design",
-        "title": "接口与数据模型设计",
-        "goal_description": "设计 FastAPI 应用结构、路由转发映射（本地模拟后端 handler 字典）、Bearer Token 鉴权规则、按路由维度限流策略、请求日志存储模型（SQLite 内存/临时文件）与日志查询接口，输出接口文档与 SQL DDL。",
+        "node_id": "node_architecture_design",
+        "title": "架构与接口契约设计",
+        "goal_description": "输出系统架构与接口契约文档：定义中间件执行顺序（鉴权 -> 限流 -> 转发 -> 日志 -> 响应头）、各子模块职责与文件路径（app/config.py、app/auth.py、app/rate_limit.py、app/logging_store.py、app/backends.py、app/main.py）、配置项（API_TOKEN、限流阈值/窗口）、日志记录字段（method、path、status_code、duration_ms、timestamp）与日志查询接口的路径/方法/请求响应字段。",
         "required_tags": [
           "architecture",
-          "api",
-          "database"
+          "api"
         ],
         "aux_tags": [
-          "planning"
+          "database"
         ],
         "preferred_role": "DesignerAgent",
         "depends_on": [
-          "node_plan"
+          "node_requirements_plan"
         ],
-        "extra_constraints": "明确 401/404/429 状态码语义与 X-Response-Time 响应头格式；字段命名 snake_case，兼容 Python 3.11。",
+        "extra_constraints": "接口字段命名采用 snake_case；日志存储使用 SQLite 内存或临时文件，禁止依赖外部 MySQL；明确 401/404/429 的响应体结构。\n【精确接口契约】交付 app/main.py 暴露 app（FastAPI）。网关路由请用装饰器显式声明后端模拟业务接口：`@app.get(\"/api/hello\")`（返回 JSON `{\"msg\": \"hello\"}`）与 `@app.get(\"/api/orders\")`（返回 JSON `{\"orders\": []}`）。另显式声明免鉴权的 `@app.get(\"/health\")`（返回 {\"status\": \"ok\"}）、`@app.post(\"/gw/config\")` 与 `@app.get(\"/gw/logs\")`（/gw/config 与 /gw/logs 均不受鉴权限制）。\n通过 FastAPI 中间件（@app.middleware('http') 或 BaseHTTPMiddleware）统一实现以下网关规则：\n1. 鉴权：所有以 `/api/` 开头的路径必须携带请求头 `Authorization: Bearer <token>`，且 `<token>` 在当前有效 token 列表内（默认有效列表 `[\"demo-token\"]`）。缺失 Authorization、格式错误或 token 无效一律返回 HTTP 401。\n2. 按路由维度限流：对通过鉴权的 `/api/` 请求按**路由 path**（request.url.path，不含查询串）做滑动窗口限流；在窗口 `rate_window_sec` 秒内某 path 已放行请求数 >= `rate_limit` 时返回 HTTP 429。默认 rate_limit=1000, rate_window_sec=60。`POST /gw/config` 接收 JSON {\"valid_tokens\": list[str] | None, \"rate_limit\": int | None, \"rate_window_sec\": float | None}（支持部分字段更新，未传字段保持原值），更新配置时重置限流窗口计数器并返回 200。\n3. 路由映射：鉴权通过但未匹配的 `/api/...` 路径返回 HTTP 404。\n4. 耗时响应头：中间件为所有请求（含 200/401/404/429）的响应添加非空响应头 `X-Response-Time`（字符串毫秒耗时）。\n5. 请求日志：中间件将请求记录到内存或 SQLite 日志表；`GET /gw/logs` 返回 JSON 数组，每条含 `path` (str) 与 `status_code` (int) 字段。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
@@ -68,52 +67,21 @@
         "hitl_reason": null
       },
       {
-        "node_id": "node_core_app",
-        "title": "FastAPI 应用骨架与路由转发实现",
-        "goal_description": "在 app/main.py 创建并暴露 FastAPI 应用对象 app，实现本地模拟后端 handler 字典路由映射转发，未知路由返回 404，并挂载中间件基础结构。",
+        "node_id": "node_config_auth_module",
+        "title": "配置与鉴权子模块实现",
+        "goal_description": "实现 app/config.py（读取环境变量 API_TOKEN 等配置，提供默认 token 与限流参数）与 app/auth.py（解析 Authorization: Bearer <token>，缺失或错误 token 返回 401 的 FastAPI 依赖/工具函数），输出完整可导入的 Python 模块。",
         "required_tags": [
           "python",
           "coding"
-        ],
-        "aux_tags": [
-          "api"
-        ],
-        "preferred_role": "CoderAgent",
-        "depends_on": [
-          "node_design"
-        ],
-        "extra_constraints": "入口固定 app/main.py 且暴露 app；不得依赖外部网络或 MySQL。",
-        "manual_agent_id": null,
-        "model_tier": "main",
-        "max_retries": 3,
-        "retry_count": 0,
-        "timeout_sec": 180,
-        "status": "PENDING",
-        "context_version": 1,
-        "row_version": 1,
-        "assigned_agent_id": null,
-        "critic_score": null,
-        "blocked_by_hitl": false,
-        "output_ref": null,
-        "hitl_reason": null
-      },
-      {
-        "node_id": "node_auth_rate_limit",
-        "title": "Bearer Token 鉴权与按路由限流中间件",
-        "goal_description": "实现 Bearer Token 鉴权（无 Token 或错误 Token 返回 401，支持配置 token）与按路由维度限流（超限返回 429），并集成到 FastAPI 中间件链路。（涉及核心代码文件 app/main.py）",
-        "required_tags": [
-          "python",
-          "coding",
-          "algorithm"
         ],
         "aux_tags": [
           "security"
         ],
         "preferred_role": "CoderAgent",
         "depends_on": [
-          "node_design"
+          "node_architecture_design"
         ],
-        "extra_constraints": "鉴权与限流逻辑需可配置，限流计数按路由维度隔离。",
+        "extra_constraints": "仅修改 app/config.py 与 app/auth.py，不得修改 app/main.py；token 通过配置注入，禁止硬编码明文密钥；兼容 Python 3.11。\n【精确接口契约】交付 app/main.py 暴露 app（FastAPI）。网关路由请用装饰器显式声明后端模拟业务接口：`@app.get(\"/api/hello\")`（返回 JSON `{\"msg\": \"hello\"}`）与 `@app.get(\"/api/orders\")`（返回 JSON `{\"orders\": []}`）。另显式声明免鉴权的 `@app.get(\"/health\")`（返回 {\"status\": \"ok\"}）、`@app.post(\"/gw/config\")` 与 `@app.get(\"/gw/logs\")`（/gw/config 与 /gw/logs 均不受鉴权限制）。\n通过 FastAPI 中间件（@app.middleware('http') 或 BaseHTTPMiddleware）统一实现以下网关规则：\n1. 鉴权：所有以 `/api/` 开头的路径必须携带请求头 `Authorization: Bearer <token>`，且 `<token>` 在当前有效 token 列表内（默认有效列表 `[\"demo-token\"]`）。缺失 Authorization、格式错误或 token 无效一律返回 HTTP 401。\n2. 按路由维度限流：对通过鉴权的 `/api/` 请求按**路由 path**（request.url.path，不含查询串）做滑动窗口限流；在窗口 `rate_window_sec` 秒内某 path 已放行请求数 >= `rate_limit` 时返回 HTTP 429。默认 rate_limit=1000, rate_window_sec=60。`POST /gw/config` 接收 JSON {\"valid_tokens\": list[str] | None, \"rate_limit\": int | None, \"rate_window_sec\": float | None}（支持部分字段更新，未传字段保持原值），更新配置时重置限流窗口计数器并返回 200。\n3. 路由映射：鉴权通过但未匹配的 `/api/...` 路径返回 HTTP 404。\n4. 耗时响应头：中间件为所有请求（含 200/401/404/429）的响应添加非空响应头 `X-Response-Time`（字符串毫秒耗时）。\n5. 请求日志：中间件将请求记录到内存或 SQLite 日志表；`GET /gw/logs` 返回 JSON 数组，每条含 `path` (str) 与 `status_code` (int) 字段。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
@@ -129,21 +97,84 @@
         "hitl_reason": null
       },
       {
-        "node_id": "node_logging_middleware",
-        "title": "请求日志落盘与 X-Response-Time 响应头",
-        "goal_description": "实现请求日志中间件，记录请求方法、路径、状态码、耗时等并落盘/写入 SQLite（内存或临时文件），同时为响应添加 X-Response-Time 响应头。（涉及核心代码文件 app/main.py）",
+        "node_id": "node_rate_limit_module",
+        "title": "按路由维度限流子模块实现",
+        "goal_description": "实现 app/rate_limit.py：基于路由路径维度的滑动/固定窗口限流器，支持可配置阈值与时间窗口，超限时抛出/返回 429 语义结果，提供 reset 与可注入时钟以便测试。",
+        "required_tags": [
+          "algorithm",
+          "python"
+        ],
+        "aux_tags": [
+          "coding"
+        ],
+        "preferred_role": "CoderAgent",
+        "depends_on": [
+          "node_architecture_design",
+          "node_config_auth_module"
+        ],
+        "extra_constraints": "仅修改 app/rate_limit.py，不得修改 app/main.py；线程安全；支持测试中重置状态。\n【精确接口契约】交付 app/main.py 暴露 app（FastAPI）。网关路由请用装饰器显式声明后端模拟业务接口：`@app.get(\"/api/hello\")`（返回 JSON `{\"msg\": \"hello\"}`）与 `@app.get(\"/api/orders\")`（返回 JSON `{\"orders\": []}`）。另显式声明免鉴权的 `@app.get(\"/health\")`（返回 {\"status\": \"ok\"}）、`@app.post(\"/gw/config\")` 与 `@app.get(\"/gw/logs\")`（/gw/config 与 /gw/logs 均不受鉴权限制）。\n通过 FastAPI 中间件（@app.middleware('http') 或 BaseHTTPMiddleware）统一实现以下网关规则：\n1. 鉴权：所有以 `/api/` 开头的路径必须携带请求头 `Authorization: Bearer <token>`，且 `<token>` 在当前有效 token 列表内（默认有效列表 `[\"demo-token\"]`）。缺失 Authorization、格式错误或 token 无效一律返回 HTTP 401。\n2. 按路由维度限流：对通过鉴权的 `/api/` 请求按**路由 path**（request.url.path，不含查询串）做滑动窗口限流；在窗口 `rate_window_sec` 秒内某 path 已放行请求数 >= `rate_limit` 时返回 HTTP 429。默认 rate_limit=1000, rate_window_sec=60。`POST /gw/config` 接收 JSON {\"valid_tokens\": list[str] | None, \"rate_limit\": int | None, \"rate_window_sec\": float | None}（支持部分字段更新，未传字段保持原值），更新配置时重置限流窗口计数器并返回 200。\n3. 路由映射：鉴权通过但未匹配的 `/api/...` 路径返回 HTTP 404。\n4. 耗时响应头：中间件为所有请求（含 200/401/404/429）的响应添加非空响应头 `X-Response-Time`（字符串毫秒耗时）。\n5. 请求日志：中间件将请求记录到内存或 SQLite 日志表；`GET /gw/logs` 返回 JSON 数组，每条含 `path` (str) 与 `status_code` (int) 字段。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_logging_store_module",
+        "title": "请求日志存储与查询子模块实现",
+        "goal_description": "实现 app/logging_store.py：请求日志记录模型与存储层，支持落盘（SQLite 内存或临时文件）与内存缓存，提供写入日志与按条件查询日志的函数，字段包含 method、path、status_code、duration_ms、timestamp。",
+        "required_tags": [
+          "database",
+          "python"
+        ],
+        "aux_tags": [
+          "coding"
+        ],
+        "preferred_role": "CoderAgent",
+        "depends_on": [
+          "node_architecture_design",
+          "node_rate_limit_module"
+        ],
+        "extra_constraints": "仅修改 app/logging_store.py，不得修改 app/main.py；使用 SQLite 内存或临时文件，禁止外部数据库；参数化 SQL 防注入。\n【精确接口契约】交付 app/main.py 暴露 app（FastAPI）。网关路由请用装饰器显式声明后端模拟业务接口：`@app.get(\"/api/hello\")`（返回 JSON `{\"msg\": \"hello\"}`）与 `@app.get(\"/api/orders\")`（返回 JSON `{\"orders\": []}`）。另显式声明免鉴权的 `@app.get(\"/health\")`（返回 {\"status\": \"ok\"}）、`@app.post(\"/gw/config\")` 与 `@app.get(\"/gw/logs\")`（/gw/config 与 /gw/logs 均不受鉴权限制）。\n通过 FastAPI 中间件（@app.middleware('http') 或 BaseHTTPMiddleware）统一实现以下网关规则：\n1. 鉴权：所有以 `/api/` 开头的路径必须携带请求头 `Authorization: Bearer <token>`，且 `<token>` 在当前有效 token 列表内（默认有效列表 `[\"demo-token\"]`）。缺失 Authorization、格式错误或 token 无效一律返回 HTTP 401。\n2. 按路由维度限流：对通过鉴权的 `/api/` 请求按**路由 path**（request.url.path，不含查询串）做滑动窗口限流；在窗口 `rate_window_sec` 秒内某 path 已放行请求数 >= `rate_limit` 时返回 HTTP 429。默认 rate_limit=1000, rate_window_sec=60。`POST /gw/config` 接收 JSON {\"valid_tokens\": list[str] | None, \"rate_limit\": int | None, \"rate_window_sec\": float | None}（支持部分字段更新，未传字段保持原值），更新配置时重置限流窗口计数器并返回 200。\n3. 路由映射：鉴权通过但未匹配的 `/api/...` 路径返回 HTTP 404。\n4. 耗时响应头：中间件为所有请求（含 200/401/404/429）的响应添加非空响应头 `X-Response-Time`（字符串毫秒耗时）。\n5. 请求日志：中间件将请求记录到内存或 SQLite 日志表；`GET /gw/logs` 返回 JSON 数组，每条含 `path` (str) 与 `status_code` (int) 字段。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_backends_module",
+        "title": "本地模拟后端 handler 路由字典实现",
+        "goal_description": "实现 app/backends.py：本地模拟后端 handler 字典（如 {\"/api/users\": handler, \"/api/orders\": handler}），提供按路径查找 handler 与统一调用返回 (status_code, body) 的能力，未知路由返回 None 以支持 404。",
         "required_tags": [
           "python",
           "coding"
         ],
         "aux_tags": [
-          "database"
+          "algorithm"
         ],
         "preferred_role": "CoderAgent",
         "depends_on": [
-          "node_design"
+          "node_architecture_design",
+          "node_logging_store_module"
         ],
-        "extra_constraints": "日志存储使用 SQLite 内存或临时文件，确保断网沙箱可运行。",
+        "extra_constraints": "仅修改 app/backends.py，不得修改 app/main.py；handler 返回结构需与设计文档一致。\n【精确接口契约】交付 app/main.py 暴露 app（FastAPI）。网关路由请用装饰器显式声明后端模拟业务接口：`@app.get(\"/api/hello\")`（返回 JSON `{\"msg\": \"hello\"}`）与 `@app.get(\"/api/orders\")`（返回 JSON `{\"orders\": []}`）。另显式声明免鉴权的 `@app.get(\"/health\")`（返回 {\"status\": \"ok\"}）、`@app.post(\"/gw/config\")` 与 `@app.get(\"/gw/logs\")`（/gw/config 与 /gw/logs 均不受鉴权限制）。\n通过 FastAPI 中间件（@app.middleware('http') 或 BaseHTTPMiddleware）统一实现以下网关规则：\n1. 鉴权：所有以 `/api/` 开头的路径必须携带请求头 `Authorization: Bearer <token>`，且 `<token>` 在当前有效 token 列表内（默认有效列表 `[\"demo-token\"]`）。缺失 Authorization、格式错误或 token 无效一律返回 HTTP 401。\n2. 按路由维度限流：对通过鉴权的 `/api/` 请求按**路由 path**（request.url.path，不含查询串）做滑动窗口限流；在窗口 `rate_window_sec` 秒内某 path 已放行请求数 >= `rate_limit` 时返回 HTTP 429。默认 rate_limit=1000, rate_window_sec=60。`POST /gw/config` 接收 JSON {\"valid_tokens\": list[str] | None, \"rate_limit\": int | None, \"rate_window_sec\": float | None}（支持部分字段更新，未传字段保持原值），更新配置时重置限流窗口计数器并返回 200。\n3. 路由映射：鉴权通过但未匹配的 `/api/...` 路径返回 HTTP 404。\n4. 耗时响应头：中间件为所有请求（含 200/401/404/429）的响应添加非空响应头 `X-Response-Time`（字符串毫秒耗时）。\n5. 请求日志：中间件将请求记录到内存或 SQLite 日志表；`GET /gw/logs` 返回 JSON 数组，每条含 `path` (str) 与 `status_code` (int) 字段。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
@@ -159,22 +190,25 @@
         "hitl_reason": null
       },
       {
-        "node_id": "node_log_query_api",
-        "title": "请求日志查询接口实现",
-        "goal_description": "实现请求日志查询接口（内存/SQLite 查询），支持按路由、状态码等条件查询已记录请求日志。（涉及核心代码文件 app/main.py）",
+        "node_id": "node_main_integration",
+        "title": "入口 app/main.py 集成实现",
+        "goal_description": "在 app/main.py 中集成 config/auth/rate_limit/logging_store/backends 子模块，暴露 FastAPI 对象 app：实现 Bearer Token 鉴权（无 Token 或错误 Token 返回 401）、按路由维度限流（触发 429）、本地 handler 路由转发（未知路由 404）、请求日志落盘与内存查询接口（如 GET /_gateway/logs）、以及所有响应携带 X-Response-Time 响应头。",
         "required_tags": [
           "python",
           "coding",
           "api"
         ],
         "aux_tags": [
-          "database"
+          "architecture"
         ],
         "preferred_role": "CoderAgent",
         "depends_on": [
-          "node_logging_middleware"
+          "node_config_auth_module",
+          "node_rate_limit_module",
+          "node_logging_store_module",
+          "node_backends_module"
         ],
-        "extra_constraints": "查询接口需与日志中间件写入的数据模型一致。",
+        "extra_constraints": "输出完整 app/main.py；中间件顺序为鉴权 -> 限流 -> 转发 -> 日志 -> 响应头；X-Response-Time 需覆盖 401/404/429 等所有响应；不得并行修改 app/main.py。\n【精确接口契约】交付 app/main.py 暴露 app（FastAPI）。网关路由请用装饰器显式声明后端模拟业务接口：`@app.get(\"/api/hello\")`（返回 JSON `{\"msg\": \"hello\"}`）与 `@app.get(\"/api/orders\")`（返回 JSON `{\"orders\": []}`）。另显式声明免鉴权的 `@app.get(\"/health\")`（返回 {\"status\": \"ok\"}）、`@app.post(\"/gw/config\")` 与 `@app.get(\"/gw/logs\")`（/gw/config 与 /gw/logs 均不受鉴权限制）。\n通过 FastAPI 中间件（@app.middleware('http') 或 BaseHTTPMiddleware）统一实现以下网关规则：\n1. 鉴权：所有以 `/api/` 开头的路径必须携带请求头 `Authorization: Bearer <token>`，且 `<token>` 在当前有效 token 列表内（默认有效列表 `[\"demo-token\"]`）。缺失 Authorization、格式错误或 token 无效一律返回 HTTP 401。\n2. 按路由维度限流：对通过鉴权的 `/api/` 请求按**路由 path**（request.url.path，不含查询串）做滑动窗口限流；在窗口 `rate_window_sec` 秒内某 path 已放行请求数 >= `rate_limit` 时返回 HTTP 429。默认 rate_limit=1000, rate_window_sec=60。`POST /gw/config` 接收 JSON {\"valid_tokens\": list[str] | None, \"rate_limit\": int | None, \"rate_window_sec\": float | None}（支持部分字段更新，未传字段保持原值），更新配置时重置限流窗口计数器并返回 200。\n3. 路由映射：鉴权通过但未匹配的 `/api/...` 路径返回 HTTP 404。\n4. 耗时响应头：中间件为所有请求（含 200/401/404/429）的响应添加非空响应头 `X-Response-Time`（字符串毫秒耗时）。\n5. 请求日志：中间件将请求记录到内存或 SQLite 日志表；`GET /gw/logs` 返回 JSON 数组，每条含 `path` (str) 与 `status_code` (int) 字段。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
@@ -190,56 +224,26 @@
         "hitl_reason": null
       },
       {
-        "node_id": "node_integration",
-        "title": "中间件链路集成与入口校验",
-        "goal_description": "将路由转发、鉴权、限流、日志与响应头中间件按正确顺序集成到 app/main.py 的 app 对象，确保 TestClient 可导入并验证无 Token 401、未知路由 404、限流 429、携带 X-Response-Time。",
-        "required_tags": [
-          "python",
-          "coding",
-          "debug"
-        ],
-        "aux_tags": [
-          "api"
-        ],
-        "preferred_role": "CoderAgent",
-        "depends_on": [
-          "node_core_app",
-          "node_auth_rate_limit",
-          "node_logging_middleware",
-          "node_log_query_api"
-        ],
-        "extra_constraints": "中间件顺序需保证鉴权/限流先于转发，日志与响应头覆盖所有响应。",
-        "manual_agent_id": null,
-        "model_tier": "main",
-        "max_retries": 3,
-        "retry_count": 0,
-        "timeout_sec": 180,
-        "status": "PENDING",
-        "context_version": 1,
-        "row_version": 1,
-        "assigned_agent_id": null,
-        "critic_score": null,
-        "blocked_by_hitl": false,
-        "output_ref": null,
-        "hitl_reason": null
-      },
-      {
-        "node_id": "node_testing",
-        "title": "边界单元测试与验收验证",
-        "goal_description": "使用 TestClient 编写并运行 pytest 测试，覆盖无 Token 401、错误 Token 401、未知路由 404、限流 429、X-Response-Time 响应头及日志查询接口，输出客观验收结论与缺陷定位。（涉及核心代码文件 app/main.py）",
+        "node_id": "node_unit_tests",
+        "title": "边界单元测试编写与执行",
+        "goal_description": "使用 FastAPI TestClient 编写 pytest 测试：无 Token 401、错误 Token 401、正确 Token 访问已知路由 200、未知路由 404、连续请求触发限流 429、响应包含 X-Response-Time 头、日志查询接口返回记录；在沙箱运行 pytest 并给出客观验收结论与缺陷定位。",
         "required_tags": [
           "testing",
-          "edge-case",
-          "debug"
+          "edge-case"
         ],
         "aux_tags": [
+          "debug",
           "python"
         ],
         "preferred_role": "TesterAgent",
         "depends_on": [
-          "node_integration"
+          "node_main_integration",
+          "node_config_auth_module",
+          "node_rate_limit_module",
+          "node_logging_store_module",
+          "node_backends_module"
         ],
-        "extra_constraints": "测试需在断网沙箱运行，不依赖外部服务。",
+        "extra_constraints": "测试文件置于 tests/ 目录；测试需可重复运行（重置限流与日志状态）；不得修改 app/main.py 业务逻辑，仅报告缺陷。\n【精确接口契约】交付 app/main.py 暴露 app（FastAPI）。网关路由请用装饰器显式声明后端模拟业务接口：`@app.get(\"/api/hello\")`（返回 JSON `{\"msg\": \"hello\"}`）与 `@app.get(\"/api/orders\")`（返回 JSON `{\"orders\": []}`）。另显式声明免鉴权的 `@app.get(\"/health\")`（返回 {\"status\": \"ok\"}）、`@app.post(\"/gw/config\")` 与 `@app.get(\"/gw/logs\")`（/gw/config 与 /gw/logs 均不受鉴权限制）。\n通过 FastAPI 中间件（@app.middleware('http') 或 BaseHTTPMiddleware）统一实现以下网关规则：\n1. 鉴权：所有以 `/api/` 开头的路径必须携带请求头 `Authorization: Bearer <token>`，且 `<token>` 在当前有效 token 列表内（默认有效列表 `[\"demo-token\"]`）。缺失 Authorization、格式错误或 token 无效一律返回 HTTP 401。\n2. 按路由维度限流：对通过鉴权的 `/api/` 请求按**路由 path**（request.url.path，不含查询串）做滑动窗口限流；在窗口 `rate_window_sec` 秒内某 path 已放行请求数 >= `rate_limit` 时返回 HTTP 429。默认 rate_limit=1000, rate_window_sec=60。`POST /gw/config` 接收 JSON {\"valid_tokens\": list[str] | None, \"rate_limit\": int | None, \"rate_window_sec\": float | None}（支持部分字段更新，未传字段保持原值），更新配置时重置限流窗口计数器并返回 200。\n3. 路由映射：鉴权通过但未匹配的 `/api/...` 路径返回 HTTP 404。\n4. 耗时响应头：中间件为所有请求（含 200/401/404/429）的响应添加非空响应头 `X-Response-Time`（字符串毫秒耗时）。\n5. 请求日志：中间件将请求记录到内存或 SQLite 日志表；`GET /gw/logs` 返回 JSON 数组，每条含 `path` (str) 与 `status_code` (int) 字段。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
@@ -255,22 +259,51 @@
         "hitl_reason": null
       },
       {
-        "node_id": "node_review_docs",
-        "title": "代码安全审查与工程文档",
-        "goal_description": "审查代码中的硬编码密钥、注入等安全规范问题，撰写工程 README 报告，说明运行方式、接口与验收结果。",
+        "node_id": "node_security_review",
+        "title": "代码安全与规范审查",
+        "goal_description": "审查 app/ 下全部源码与测试：检查硬编码密钥、SQL 注入风险、鉴权绕过、限流状态并发安全、异常处理与响应头覆盖完整性，输出问题清单与修复建议。",
         "required_tags": [
           "review",
-          "security",
-          "markdown"
+          "security"
         ],
         "aux_tags": [
           "python"
         ],
         "preferred_role": "DocReviewerAgent",
         "depends_on": [
-          "node_testing"
+          "node_unit_tests"
         ],
-        "extra_constraints": "文档需说明 app/main.py 暴露 app 的入口约定与配置 token 方式。",
+        "extra_constraints": "逐条给出文件路径与行号级定位；区分阻断性问题与建议项。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_readme_report",
+        "title": "工程 README 与验收报告撰写",
+        "goal_description": "撰写工程 README.md：项目结构、启动方式、环境变量配置（API_TOKEN、限流参数）、接口说明（转发路由、日志查询接口）、401/404/429 行为说明、X-Response-Time 说明，并汇总测试结果与审查结论形成验收报告。",
+        "required_tags": [
+          "markdown",
+          "review"
+        ],
+        "aux_tags": [
+          "architecture"
+        ],
+        "preferred_role": "DocReviewerAgent",
+        "depends_on": [
+          "node_security_review"
+        ],
+        "extra_constraints": "README 需包含可复制的运行与测试命令；验收报告需引用 pytest 实际输出结论。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,

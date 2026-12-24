@@ -1,0 +1,34 @@
+id: S01
+case_id: S01
+title: 滑动窗口限流器
+level: easy
+level_label: 简单
+kind: module
+requirement: 实现线程安全的内存滑动窗口限流器，支持自定义窗口秒数与最大请求数，提供 allow(key) 接口
+preferred_role_hints:
+- python
+- coding
+- algorithm
+expected_file: solution.py
+expected_signature: solution.py
+contract_prompt: '交付 solution.py，顶层定义类 SlidingWindowRateLimiter(window_seconds: float,
+  max_requests: int)。方法签名：allow(self, key: str, now: float | None = None) -> bool（now
+  为 None 时用 time.time()）。窗口采用左开右闭区间 (now - window_seconds, now]：时间戳恰好等于 now - window_seconds
+  的历史请求视为已过期并淘汰，不计入窗口；当前请求到来前若窗口内已有请求数 >= max_requests 则拒绝返回 False（且不记录本次），否则记录本次时间戳返回
+  True。key 之间计数完全隔离。内部必须使用 threading.Lock（或 RLock）保证多线程并发安全，禁止模块级全局可变列表。窗口边界规则：now
+  - window_seconds 整点时刻恰好过期（例如 window=10 时 t=0 的请求在 now=10 时已不计入，now=9.999 时仍计入）。'
+score_threshold: 0.85
+score_weights:
+  pytest: 0.5
+  acceptance: 0.3
+  static: 0.2
+success_rule: CaseScore >= 0.85 and PytestPassRate > 0
+test_focus: 密封 pytest（test_case.py）+ 非 pytest 验收点（checks.py）+ AST 静态规则
+acceptance_rules:
+- type: entry_file
+  path: solution.py
+  min_bytes: 100
+- type: regex
+  name: 使用线程锁保证并发安全
+  pattern: \b(Lock|RLock)\s*\(
+  must: true

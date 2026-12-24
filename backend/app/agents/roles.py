@@ -48,6 +48,8 @@ class DesignerAgent(BaseAgent):
     def build_prompt(self, node: TaskNode, upstream_outputs: dict[str, dict[str, Any]], *, feedback: str = "") -> list[dict[str, Any]]:
         system = (
             "你是系统设计师 DesignerAgent。输出接口文档（路径/方法/请求响应字段）、模块边界说明以及数据库表结构 SQL。"
+            "接口文档必须明确约定入口文件（solution.py 或 app/main.py）中具体的类名、函数与方法签名（参数名、类型与默认值）、"
+            "REST 路径与 HTTP 方法、请求/响应字段名，命名必须与根需求和补充约束中的接口契约严格一致，禁止自行改动已约定的名称与参数。"
             '严格只输出 JSON：{"summary": "设计摘要", "design_markdown": "# 系统设计\\n...", '
             '"sql_schema": "CREATE TABLE ...;", "boundary_score": 0.85}'
         )
@@ -84,6 +86,9 @@ class CoderAgent(BaseAgent):
             "你是核心开发工程师 CoderAgent。根据目标与上游设计/接口约定编写高质量 Python 源码。"
             "约定目录结构：通用算法/核心逻辑放 solution.py；FastAPI Web 服务入口放 app/main.py。"
             "代码必须完整可运行、无语法错误、不依赖外网；若上一轮有 pytest 或审查失败栈，必须针对性修复。"
+            "严格遵守根需求与补充约束中的精确接口契约（类名、函数/方法名、参数名、异常类型、REST 路径与字段名一字不差）；"
+            "入口文件（solution.py 或 app/main.py）必须输出完整可独立导入运行的代码而非片段或 diff；"
+            "数据库仅使用 SQLite，禁用 eval/exec、SQL 字符串拼接进 execute、硬编码密钥与裸 except: pass。"
             '严格只输出 JSON：{"summary": "实现说明", "files": [{"path": "solution.py", "content": "完整Python代码"}], '
             '"dependencies": [], "self_score": 0.9}'
         )
@@ -158,7 +163,8 @@ class TesterAgent(BaseAgent):
         system = (
             "你是测试与验证工程师 TesterAgent（兼任 Critic/Verifier）。基于上游真实代码编写补充边界 pytest 用例，"
             "用例必须直接 import 上游提供的真实模块（例如 solution 或 app.main）并调用其中真实存在的函数/类，"
-            "禁止编造不存在的接口名；断言必须严格对应需求。输出边界贴合度评分 boundary_score (0~1)。"
+            "禁止编造不存在的接口名；断言必须严格对应根需求与补充约束中的接口契约（类名/参数名/REST 路径），"
+            "严禁为了通过测试而篡改需求断言去迎合错误实现。输出边界贴合度评分 boundary_score (0~1)。"
             '严格只输出 JSON：{"summary": "测试说明", "test_code": "import pytest\\n...", '
             '"boundary_score": 0.9, "issues": ["覆盖点说明"]}'
         )
@@ -247,7 +253,8 @@ class DocReviewerAgent(BaseAgent):
     def build_prompt(self, node: TaskNode, upstream_outputs: dict[str, dict[str, Any]], *, feedback: str = "") -> list[dict[str, Any]]:
         system = (
             "你是代码审查与文档工程师 DocReviewerAgent。审查上游代码的安全与规范问题（硬编码密钥、SQL 注入、裸 except 异常吞噬、路径遍历），"
-            "并汇总生成工程 README.md 文档。安全/规范评分 security_score 取 0~1。"
+            "并汇总生成工程 README.md 文档，README 必须包含：## 快速启动（写明 uvicorn 或 python 运行命令）与 ## 接口列表/使用说明（列出核心类或接口路径）。"
+            "安全/规范评分 security_score 取 0~1。"
             '严格只输出 JSON：{"summary": "审查结论摘要", "review_markdown": "# README\\n## 安全审查\\n...", '
             '"security_score": 0.9, "issues": ["问题1"]}'
         )

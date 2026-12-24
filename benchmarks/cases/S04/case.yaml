@@ -1,0 +1,39 @@
+id: S04
+case_id: S04
+title: 数据加密封装工具
+level: easy
+level_label: 简单
+kind: module
+requirement: 基于标准库或 pyca/cryptography 实现对称加解密封装（AES-GCM 或 Fernet）与密钥管理接口
+preferred_role_hints:
+- python
+- coding
+- algorithm
+expected_file: solution.py
+expected_signature: solution.py
+contract_prompt: '交付 solution.py，顶层定义类 AuthenticatedCipher(key)，构造函数参数 key 支持 str
+  口令或 bytes 密钥（内部用 hashlib.sha256 等派生 32 字节密钥，禁止把密钥硬编码在源码中）。实现带完整性认证的随机化对称加密（推荐用 cryptography.fernet.Fernet
+  或 AES-GCM；也可仅用标准库 hashlib/hmac + os.urandom 实现计数器密钥流 XOR 加密 + HMAC-SHA256 认证标签的
+  Encrypt-then-MAC 方案；严禁使用 ECB 模式）。方法签名：encrypt(self, plaintext: str) -> str（返回可打印
+  ASCII/URL-safe 字符串 token），decrypt(self, token: str) -> str。要求：相同明文两次加密得到不同 token；decrypt(encrypt(p))
+  == p（含中文、emoji、空串、10k 长文本）；密文任意字符被篡改、截断、认证标签被改或用错误密钥解密时一律抛 ValueError（不能返回乱码或静默成功）。禁止
+  import base64 之外的第三方不可用时崩溃。'
+score_threshold: 0.85
+score_weights:
+  pytest: 0.5
+  acceptance: 0.3
+  static: 0.2
+success_rule: CaseScore >= 0.85 and PytestPassRate > 0
+test_focus: 密封 pytest（test_case.py）+ 非 pytest 验收点（checks.py）+ AST 静态规则
+acceptance_rules:
+- type: entry_file
+  path: solution.py
+  min_bytes: 150
+- type: regex
+  name: 禁止使用 ECB 模式
+  pattern: \bECB\b|MODE_ECB
+  must: false
+- type: regex
+  name: 使用随机数源生成随机化密文
+  pattern: os\.urandom|secrets\.|Fernet|AESGCM
+  must: true

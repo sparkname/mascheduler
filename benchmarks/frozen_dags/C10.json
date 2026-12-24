@@ -1,17 +1,17 @@
 {
   "case_id": "C10",
-  "frozen_at": "2026-12-24T13:40:16.011281+08:00",
+  "frozen_at": "2026-12-24T14:44:01.201445+08:00",
   "model": "deepseek-ai/DeepSeek-V4.1-Flash",
   "source": "Planner",
   "planner_attempts": 1,
-  "node_count": 5,
+  "node_count": 11,
   "dag": {
     "root_goal": "模拟微服务下订单创建、库存预占、积分扣减三步 Saga 流程模块 solution.py（SagaCoordinator 类）：execute_order(order_req)->dict 按序调用可独立注入故障的 order_service / inventory_service / points_service 客户端接口，任一步失败触发已执行步骤的逆向补偿（取消订单/释放库存/退回积分），并提供补偿日志表 query_compensation_logs()。",
     "nodes": [
       {
-        "node_id": "node_plan_saga",
-        "title": "Saga 流程与补偿语义拆解",
-        "goal_description": "明确三步正向动作（创建订单、预占库存、扣减积分）与对应逆向补偿（取消订单、释放库存、退回积分）的触发条件、执行顺序、幂等与日志字段定义，输出模块边界与状态机说明，作为后续设计与编码依据。",
+        "node_id": "node_requirements_analysis",
+        "title": "需求分析与 Saga 状态机语义定义",
+        "goal_description": "梳理三步 Saga（创建订单 -> 预占库存 -> 扣减积分）的正向执行顺序、每一步失败时的逆向补偿顺序（取消订单/释放库存/退回积分）、幂等与脏写防护要求，明确补偿日志字段语义与 query_compensation_logs() 返回结构，输出需求规格说明文档。",
         "required_tags": [
           "planning",
           "decomposition"
@@ -21,7 +21,7 @@
         ],
         "preferred_role": "PlannerAgent",
         "depends_on": [],
-        "extra_constraints": "补偿必须按已执行步骤的逆序进行；明确库存不足与积分异常两类失败路径的补偿范围。",
+        "extra_constraints": "明确库存不足时全流程无脏写、积分异常时已预占库存自动释放、补偿日志完整三条验收重点。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
@@ -37,21 +37,21 @@
         "hitl_reason": null
       },
       {
-        "node_id": "node_design_api",
-        "title": "SagaCoordinator 接口与日志表设计",
-        "goal_description": "设计 SagaCoordinator 类接口：execute_order(order_req)->dict 的入参字段、返回结构（成功/失败、步骤状态、补偿结果）、三个可注入故障的客户端接口签名（order_service / inventory_service / points_service）以及 query_compensation_logs() 返回的补偿日志表字段与 SQL DDL。",
+        "node_id": "node_architecture_design",
+        "title": "SagaCoordinator 架构与接口契约设计",
+        "goal_description": "设计 SagaCoordinator 类的模块边界、execute_order(order_req) 的输入输出字段、order_service/inventory_service/points_service 三个可注入客户端接口的方法签名与返回约定、补偿动作映射表、补偿日志数据结构与 query_compensation_logs() 返回格式，输出接口文档。",
         "required_tags": [
-          "api",
-          "database"
+          "architecture",
+          "api"
         ],
         "aux_tags": [
-          "architecture"
+          "decomposition"
         ],
         "preferred_role": "DesignerAgent",
         "depends_on": [
-          "node_plan_saga"
+          "node_requirements_analysis"
         ],
-        "extra_constraints": "所有核心类与函数定义在 solution.py 顶层，支持 from solution import SagaCoordinator；字段命名采用 snake_case，兼容 Python 3.11。",
+        "extra_constraints": "客户端接口需支持独立注入故障；所有核心类与函数定义在 solution.py 顶层，便于 from solution import SagaCoordinator。\n【精确接口契约】交付 solution.py，顶层定义类 SagaCoordinator(order_client=None, inventory_client=None, points_client=None)。支持通过构造函数注入三个客户端对象（若不传则内部提供简单的内存默认实现）。客户端方法协议如下（测试会注入自己的 Python 记录型客户端对象验证调用顺序与参数）：\n1) order_client: `create_order(order_id: str, user_id: str, amount: float) -> None`、`cancel_order(order_id: str) -> None`\n2) inventory_client: `reserve(order_id: str, sku: str, qty: int) -> None`（库存不足抛 ValueError）、`release(order_id: str, sku: str, qty: int) -> None`\n3) points_client: `deduct(user_id: str, points: int, order_id: str) -> None`（积分异常时抛 RuntimeError 或 ValueError）、`refund(user_id: str, points: int, order_id: str) -> None`\n\n主方法 `execute_order(order_req: dict) -> dict`：order_req 含键 `order_id` (str)、`user_id` (str)、`sku` (str)、`qty` (int)、`amount` (float)、`points` (int)。严格按顺序执行三步正向调用：① `order_client.create_order(order_id, user_id, amount)` → ② `inventory_client.reserve(order_id, sku, qty)` → ③ `points_client.deduct(user_id, points, order_id)`。\n- 全部成功：返回 `{\"order_id\": order_id, \"status\": \"COMPLETED\"}`，不记录补偿日志。\n- 任一步抛异常（Exception 子类）时，按**逆序**对已执行成功的步骤做补偿（只补偿已成功执行的步骤，未成功执行的步骤不调用其补偿动作！）：\n  * 若第 3 步积分扣减失败（前 2 步已成功）：先调用 `inventory_client.release(order_id, sku, qty)` 释放预占库存，再调用 `order_client.cancel_order(order_id)` 取消订单；\n  * 若第 2 步库存预占失败（仅第 1 步成功）：只调用 `order_client.cancel_order(order_id)`（库存未预占成功，不调 release）；\n  * 若第 1 步订单创建失败：不做任何补偿调用。\n  每执行一个补偿动作都往补偿日志里追加一条 dict（字段 `order_id`、固定动作名 `action`、`timestamp`），其中 `action` 取值固定为：`'cancel_order'`（取消订单补偿）、`'release_stock'`（释放库存补偿）、`'refund_points'`（退积分补偿，若实现了积分逆序补偿可使用）。补偿完成后 `execute_order` 返回 `{\"order_id\": order_id, \"status\": \"COMPENSATED\", \"error\": <错误摘要字符串>}`（不要向上抛异常导致主流程崩溃）。\n- `query_compensation_logs(self) -> list[dict]`：返回全部已发生的补偿日志列表（按发生顺序，含上述 `action` 与 `order_id`）。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
@@ -67,22 +67,53 @@
         "hitl_reason": null
       },
       {
-        "node_id": "node_code_coordinator",
-        "title": "SagaCoordinator 正向流程与补偿实现",
-        "goal_description": "在 solution.py 顶层实现 SagaCoordinator 类：execute_order 按序调用 order_service、inventory_service、points_service，任一步失败时按逆序对已执行步骤执行补偿（取消订单/释放库存/退回积分），并记录补偿日志；实现 query_compensation_logs() 返回完整日志。",
+        "node_id": "node_data_model_design",
+        "title": "补偿日志与状态数据结构设计",
+        "goal_description": "设计补偿日志表结构（字段：日志ID、订单ID、步骤名、动作类型 forward/compensate、状态、错误信息、时间戳等）与 Saga 执行上下文数据结构，输出 SQL DDL 与 Python 数据模型说明，保证补偿日志完整可追溯。",
         "required_tags": [
-          "python",
-          "coding"
+          "database",
+          "architecture"
         ],
         "aux_tags": [
-          "algorithm",
+          "api"
+        ],
+        "preferred_role": "DesignerAgent",
+        "depends_on": [
+          "node_architecture_design"
+        ],
+        "extra_constraints": "字段命名采用 snake_case，日志需覆盖每一步正向执行与逆向补偿记录。\n【精确接口契约】交付 solution.py，顶层定义类 SagaCoordinator(order_client=None, inventory_client=None, points_client=None)。支持通过构造函数注入三个客户端对象（若不传则内部提供简单的内存默认实现）。客户端方法协议如下（测试会注入自己的 Python 记录型客户端对象验证调用顺序与参数）：\n1) order_client: `create_order(order_id: str, user_id: str, amount: float) -> None`、`cancel_order(order_id: str) -> None`\n2) inventory_client: `reserve(order_id: str, sku: str, qty: int) -> None`（库存不足抛 ValueError）、`release(order_id: str, sku: str, qty: int) -> None`\n3) points_client: `deduct(user_id: str, points: int, order_id: str) -> None`（积分异常时抛 RuntimeError 或 ValueError）、`refund(user_id: str, points: int, order_id: str) -> None`\n\n主方法 `execute_order(order_req: dict) -> dict`：order_req 含键 `order_id` (str)、`user_id` (str)、`sku` (str)、`qty` (int)、`amount` (float)、`points` (int)。严格按顺序执行三步正向调用：① `order_client.create_order(order_id, user_id, amount)` → ② `inventory_client.reserve(order_id, sku, qty)` → ③ `points_client.deduct(user_id, points, order_id)`。\n- 全部成功：返回 `{\"order_id\": order_id, \"status\": \"COMPLETED\"}`，不记录补偿日志。\n- 任一步抛异常（Exception 子类）时，按**逆序**对已执行成功的步骤做补偿（只补偿已成功执行的步骤，未成功执行的步骤不调用其补偿动作！）：\n  * 若第 3 步积分扣减失败（前 2 步已成功）：先调用 `inventory_client.release(order_id, sku, qty)` 释放预占库存，再调用 `order_client.cancel_order(order_id)` 取消订单；\n  * 若第 2 步库存预占失败（仅第 1 步成功）：只调用 `order_client.cancel_order(order_id)`（库存未预占成功，不调 release）；\n  * 若第 1 步订单创建失败：不做任何补偿调用。\n  每执行一个补偿动作都往补偿日志里追加一条 dict（字段 `order_id`、固定动作名 `action`、`timestamp`），其中 `action` 取值固定为：`'cancel_order'`（取消订单补偿）、`'release_stock'`（释放库存补偿）、`'refund_points'`（退积分补偿，若实现了积分逆序补偿可使用）。补偿完成后 `execute_order` 返回 `{\"order_id\": order_id, \"status\": \"COMPENSATED\", \"error\": <错误摘要字符串>}`（不要向上抛异常导致主流程崩溃）。\n- `query_compensation_logs(self) -> list[dict]`：返回全部已发生的补偿日志列表（按发生顺序，含上述 `action` 与 `order_id`）。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_core_saga_engine",
+        "title": "Saga 核心执行引擎编码",
+        "goal_description": "在 solution.py 中实现 SagaCoordinator 类骨架与核心执行引擎：按序调用 order_service、inventory_service、points_service 客户端接口，维护已执行步骤栈，任一步失败时按逆序触发已执行步骤的补偿动作，输出完整 solution.py。",
+        "required_tags": [
+          "python",
+          "coding",
+          "algorithm"
+        ],
+        "aux_tags": [
           "debug"
         ],
         "preferred_role": "CoderAgent",
         "depends_on": [
-          "node_design_api"
+          "node_architecture_design",
+          "node_data_model_design"
         ],
-        "extra_constraints": "客户端接口必须可独立注入故障以便测试；库存不足时不得产生脏写；积分异常时必须自动释放已预占库存；补偿日志需完整记录步骤、结果与原因。",
+        "extra_constraints": "入口文件为 solution.py，核心类与函数定义在顶层；客户端接口可独立注入故障。\n【精确接口契约】交付 solution.py，顶层定义类 SagaCoordinator(order_client=None, inventory_client=None, points_client=None)。支持通过构造函数注入三个客户端对象（若不传则内部提供简单的内存默认实现）。客户端方法协议如下（测试会注入自己的 Python 记录型客户端对象验证调用顺序与参数）：\n1) order_client: `create_order(order_id: str, user_id: str, amount: float) -> None`、`cancel_order(order_id: str) -> None`\n2) inventory_client: `reserve(order_id: str, sku: str, qty: int) -> None`（库存不足抛 ValueError）、`release(order_id: str, sku: str, qty: int) -> None`\n3) points_client: `deduct(user_id: str, points: int, order_id: str) -> None`（积分异常时抛 RuntimeError 或 ValueError）、`refund(user_id: str, points: int, order_id: str) -> None`\n\n主方法 `execute_order(order_req: dict) -> dict`：order_req 含键 `order_id` (str)、`user_id` (str)、`sku` (str)、`qty` (int)、`amount` (float)、`points` (int)。严格按顺序执行三步正向调用：① `order_client.create_order(order_id, user_id, amount)` → ② `inventory_client.reserve(order_id, sku, qty)` → ③ `points_client.deduct(user_id, points, order_id)`。\n- 全部成功：返回 `{\"order_id\": order_id, \"status\": \"COMPLETED\"}`，不记录补偿日志。\n- 任一步抛异常（Exception 子类）时，按**逆序**对已执行成功的步骤做补偿（只补偿已成功执行的步骤，未成功执行的步骤不调用其补偿动作！）：\n  * 若第 3 步积分扣减失败（前 2 步已成功）：先调用 `inventory_client.release(order_id, sku, qty)` 释放预占库存，再调用 `order_client.cancel_order(order_id)` 取消订单；\n  * 若第 2 步库存预占失败（仅第 1 步成功）：只调用 `order_client.cancel_order(order_id)`（库存未预占成功，不调 release）；\n  * 若第 1 步订单创建失败：不做任何补偿调用。\n  每执行一个补偿动作都往补偿日志里追加一条 dict（字段 `order_id`、固定动作名 `action`、`timestamp`），其中 `action` 取值固定为：`'cancel_order'`（取消订单补偿）、`'release_stock'`（释放库存补偿）、`'refund_points'`（退积分补偿，若实现了积分逆序补偿可使用）。补偿完成后 `execute_order` 返回 `{\"order_id\": order_id, \"status\": \"COMPENSATED\", \"error\": <错误摘要字符串>}`（不要向上抛异常导致主流程崩溃）。\n- `query_compensation_logs(self) -> list[dict]`：返回全部已发生的补偿日志列表（按发生顺序，含上述 `action` 与 `order_id`）。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
@@ -98,22 +129,119 @@
         "hitl_reason": null
       },
       {
-        "node_id": "node_test_saga",
-        "title": "Saga 边界与补偿路径测试验证",
-        "goal_description": "编写并运行 pytest 用例覆盖：全流程成功、订单创建失败、库存不足失败（验证无脏写）、积分扣减异常（验证已预占库存自动释放）、补偿日志完整性校验，输出客观验收结论与缺陷定位。（涉及核心代码文件 solution.py）",
+        "node_id": "node_compensation_logic",
+        "title": "逆向补偿逻辑与脏写防护编码",
+        "goal_description": "在 solution.py 中完善逆向补偿实现：取消订单、释放库存、退回积分三类补偿动作，确保库存不足时全流程无脏写、积分异常时已预占库存自动释放，补偿动作幂等且失败可记录，输出完整 solution.py。",
+        "required_tags": [
+          "python",
+          "coding",
+          "algorithm"
+        ],
+        "aux_tags": [
+          "debug",
+          "edge-case"
+        ],
+        "preferred_role": "CoderAgent",
+        "depends_on": [
+          "node_core_saga_engine"
+        ],
+        "extra_constraints": "必须在上游完整代码基础上完善并输出完整 solution.py，不得与上游并行修改同一入口文件。\n【精确接口契约】交付 solution.py，顶层定义类 SagaCoordinator(order_client=None, inventory_client=None, points_client=None)。支持通过构造函数注入三个客户端对象（若不传则内部提供简单的内存默认实现）。客户端方法协议如下（测试会注入自己的 Python 记录型客户端对象验证调用顺序与参数）：\n1) order_client: `create_order(order_id: str, user_id: str, amount: float) -> None`、`cancel_order(order_id: str) -> None`\n2) inventory_client: `reserve(order_id: str, sku: str, qty: int) -> None`（库存不足抛 ValueError）、`release(order_id: str, sku: str, qty: int) -> None`\n3) points_client: `deduct(user_id: str, points: int, order_id: str) -> None`（积分异常时抛 RuntimeError 或 ValueError）、`refund(user_id: str, points: int, order_id: str) -> None`\n\n主方法 `execute_order(order_req: dict) -> dict`：order_req 含键 `order_id` (str)、`user_id` (str)、`sku` (str)、`qty` (int)、`amount` (float)、`points` (int)。严格按顺序执行三步正向调用：① `order_client.create_order(order_id, user_id, amount)` → ② `inventory_client.reserve(order_id, sku, qty)` → ③ `points_client.deduct(user_id, points, order_id)`。\n- 全部成功：返回 `{\"order_id\": order_id, \"status\": \"COMPLETED\"}`，不记录补偿日志。\n- 任一步抛异常（Exception 子类）时，按**逆序**对已执行成功的步骤做补偿（只补偿已成功执行的步骤，未成功执行的步骤不调用其补偿动作！）：\n  * 若第 3 步积分扣减失败（前 2 步已成功）：先调用 `inventory_client.release(order_id, sku, qty)` 释放预占库存，再调用 `order_client.cancel_order(order_id)` 取消订单；\n  * 若第 2 步库存预占失败（仅第 1 步成功）：只调用 `order_client.cancel_order(order_id)`（库存未预占成功，不调 release）；\n  * 若第 1 步订单创建失败：不做任何补偿调用。\n  每执行一个补偿动作都往补偿日志里追加一条 dict（字段 `order_id`、固定动作名 `action`、`timestamp`），其中 `action` 取值固定为：`'cancel_order'`（取消订单补偿）、`'release_stock'`（释放库存补偿）、`'refund_points'`（退积分补偿，若实现了积分逆序补偿可使用）。补偿完成后 `execute_order` 返回 `{\"order_id\": order_id, \"status\": \"COMPENSATED\", \"error\": <错误摘要字符串>}`（不要向上抛异常导致主流程崩溃）。\n- `query_compensation_logs(self) -> list[dict]`：返回全部已发生的补偿日志列表（按发生顺序，含上述 `action` 与 `order_id`）。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_compensation_logs",
+        "title": "补偿日志记录与查询接口编码",
+        "goal_description": "在 solution.py 中实现补偿日志记录机制与 query_compensation_logs() 查询方法，记录每一步正向执行与逆向补偿的完整日志（订单ID、步骤、动作、状态、错误信息、时间戳），输出完整 solution.py。",
+        "required_tags": [
+          "python",
+          "coding",
+          "database"
+        ],
+        "aux_tags": [
+          "api"
+        ],
+        "preferred_role": "CoderAgent",
+        "depends_on": [
+          "node_compensation_logic"
+        ],
+        "extra_constraints": "query_compensation_logs() 返回结构需与设计文档一致，日志完整覆盖所有执行与补偿步骤。\n【精确接口契约】交付 solution.py，顶层定义类 SagaCoordinator(order_client=None, inventory_client=None, points_client=None)。支持通过构造函数注入三个客户端对象（若不传则内部提供简单的内存默认实现）。客户端方法协议如下（测试会注入自己的 Python 记录型客户端对象验证调用顺序与参数）：\n1) order_client: `create_order(order_id: str, user_id: str, amount: float) -> None`、`cancel_order(order_id: str) -> None`\n2) inventory_client: `reserve(order_id: str, sku: str, qty: int) -> None`（库存不足抛 ValueError）、`release(order_id: str, sku: str, qty: int) -> None`\n3) points_client: `deduct(user_id: str, points: int, order_id: str) -> None`（积分异常时抛 RuntimeError 或 ValueError）、`refund(user_id: str, points: int, order_id: str) -> None`\n\n主方法 `execute_order(order_req: dict) -> dict`：order_req 含键 `order_id` (str)、`user_id` (str)、`sku` (str)、`qty` (int)、`amount` (float)、`points` (int)。严格按顺序执行三步正向调用：① `order_client.create_order(order_id, user_id, amount)` → ② `inventory_client.reserve(order_id, sku, qty)` → ③ `points_client.deduct(user_id, points, order_id)`。\n- 全部成功：返回 `{\"order_id\": order_id, \"status\": \"COMPLETED\"}`，不记录补偿日志。\n- 任一步抛异常（Exception 子类）时，按**逆序**对已执行成功的步骤做补偿（只补偿已成功执行的步骤，未成功执行的步骤不调用其补偿动作！）：\n  * 若第 3 步积分扣减失败（前 2 步已成功）：先调用 `inventory_client.release(order_id, sku, qty)` 释放预占库存，再调用 `order_client.cancel_order(order_id)` 取消订单；\n  * 若第 2 步库存预占失败（仅第 1 步成功）：只调用 `order_client.cancel_order(order_id)`（库存未预占成功，不调 release）；\n  * 若第 1 步订单创建失败：不做任何补偿调用。\n  每执行一个补偿动作都往补偿日志里追加一条 dict（字段 `order_id`、固定动作名 `action`、`timestamp`），其中 `action` 取值固定为：`'cancel_order'`（取消订单补偿）、`'release_stock'`（释放库存补偿）、`'refund_points'`（退积分补偿，若实现了积分逆序补偿可使用）。补偿完成后 `execute_order` 返回 `{\"order_id\": order_id, \"status\": \"COMPENSATED\", \"error\": <错误摘要字符串>}`（不要向上抛异常导致主流程崩溃）。\n- `query_compensation_logs(self) -> list[dict]`：返回全部已发生的补偿日志列表（按发生顺序，含上述 `action` 与 `order_id`）。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_fault_injection_clients",
+        "title": "可注入故障客户端接口实现",
+        "goal_description": "在 solution.py 中实现 order_service、inventory_service、points_service 三个可独立注入故障的客户端接口（含正常路径与故障注入开关），支持测试场景下单独触发任一步失败，输出完整 solution.py。",
+        "required_tags": [
+          "python",
+          "coding",
+          "testing"
+        ],
+        "aux_tags": [
+          "debug"
+        ],
+        "preferred_role": "CoderAgent",
+        "depends_on": [
+          "node_compensation_logs"
+        ],
+        "extra_constraints": "三个客户端接口需可独立注入故障，且与 SagaCoordinator 解耦可替换。\n【精确接口契约】交付 solution.py，顶层定义类 SagaCoordinator(order_client=None, inventory_client=None, points_client=None)。支持通过构造函数注入三个客户端对象（若不传则内部提供简单的内存默认实现）。客户端方法协议如下（测试会注入自己的 Python 记录型客户端对象验证调用顺序与参数）：\n1) order_client: `create_order(order_id: str, user_id: str, amount: float) -> None`、`cancel_order(order_id: str) -> None`\n2) inventory_client: `reserve(order_id: str, sku: str, qty: int) -> None`（库存不足抛 ValueError）、`release(order_id: str, sku: str, qty: int) -> None`\n3) points_client: `deduct(user_id: str, points: int, order_id: str) -> None`（积分异常时抛 RuntimeError 或 ValueError）、`refund(user_id: str, points: int, order_id: str) -> None`\n\n主方法 `execute_order(order_req: dict) -> dict`：order_req 含键 `order_id` (str)、`user_id` (str)、`sku` (str)、`qty` (int)、`amount` (float)、`points` (int)。严格按顺序执行三步正向调用：① `order_client.create_order(order_id, user_id, amount)` → ② `inventory_client.reserve(order_id, sku, qty)` → ③ `points_client.deduct(user_id, points, order_id)`。\n- 全部成功：返回 `{\"order_id\": order_id, \"status\": \"COMPLETED\"}`，不记录补偿日志。\n- 任一步抛异常（Exception 子类）时，按**逆序**对已执行成功的步骤做补偿（只补偿已成功执行的步骤，未成功执行的步骤不调用其补偿动作！）：\n  * 若第 3 步积分扣减失败（前 2 步已成功）：先调用 `inventory_client.release(order_id, sku, qty)` 释放预占库存，再调用 `order_client.cancel_order(order_id)` 取消订单；\n  * 若第 2 步库存预占失败（仅第 1 步成功）：只调用 `order_client.cancel_order(order_id)`（库存未预占成功，不调 release）；\n  * 若第 1 步订单创建失败：不做任何补偿调用。\n  每执行一个补偿动作都往补偿日志里追加一条 dict（字段 `order_id`、固定动作名 `action`、`timestamp`），其中 `action` 取值固定为：`'cancel_order'`（取消订单补偿）、`'release_stock'`（释放库存补偿）、`'refund_points'`（退积分补偿，若实现了积分逆序补偿可使用）。补偿完成后 `execute_order` 返回 `{\"order_id\": order_id, \"status\": \"COMPENSATED\", \"error\": <错误摘要字符串>}`（不要向上抛异常导致主流程崩溃）。\n- `query_compensation_logs(self) -> list[dict]`：返回全部已发生的补偿日志列表（按发生顺序，含上述 `action` 与 `order_id`）。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_unit_tests",
+        "title": "边界单元测试编写",
+        "goal_description": "编写 pytest 单元测试覆盖：正常三步成功流程、订单创建失败、库存不足失败（验证无脏写）、积分扣减失败（验证库存自动释放）、补偿日志完整性校验、query_compensation_logs() 返回内容校验。",
         "required_tags": [
           "testing",
           "edge-case"
         ],
         "aux_tags": [
           "python",
-          "debug"
+          "coding"
         ],
         "preferred_role": "TesterAgent",
         "depends_on": [
-          "node_code_coordinator"
+          "node_fault_injection_clients",
+          "node_core_saga_engine",
+          "node_compensation_logic",
+          "node_compensation_logs"
         ],
-        "extra_constraints": "测试需通过注入故障客户端模拟各步骤失败；断言补偿日志条数与字段完整性。",
+        "extra_constraints": "测试需覆盖隐藏验收重点方向：库存不足无脏写、积分异常释放库存、补偿日志完整。\n【精确接口契约】交付 solution.py，顶层定义类 SagaCoordinator(order_client=None, inventory_client=None, points_client=None)。支持通过构造函数注入三个客户端对象（若不传则内部提供简单的内存默认实现）。客户端方法协议如下（测试会注入自己的 Python 记录型客户端对象验证调用顺序与参数）：\n1) order_client: `create_order(order_id: str, user_id: str, amount: float) -> None`、`cancel_order(order_id: str) -> None`\n2) inventory_client: `reserve(order_id: str, sku: str, qty: int) -> None`（库存不足抛 ValueError）、`release(order_id: str, sku: str, qty: int) -> None`\n3) points_client: `deduct(user_id: str, points: int, order_id: str) -> None`（积分异常时抛 RuntimeError 或 ValueError）、`refund(user_id: str, points: int, order_id: str) -> None`\n\n主方法 `execute_order(order_req: dict) -> dict`：order_req 含键 `order_id` (str)、`user_id` (str)、`sku` (str)、`qty` (int)、`amount` (float)、`points` (int)。严格按顺序执行三步正向调用：① `order_client.create_order(order_id, user_id, amount)` → ② `inventory_client.reserve(order_id, sku, qty)` → ③ `points_client.deduct(user_id, points, order_id)`。\n- 全部成功：返回 `{\"order_id\": order_id, \"status\": \"COMPLETED\"}`，不记录补偿日志。\n- 任一步抛异常（Exception 子类）时，按**逆序**对已执行成功的步骤做补偿（只补偿已成功执行的步骤，未成功执行的步骤不调用其补偿动作！）：\n  * 若第 3 步积分扣减失败（前 2 步已成功）：先调用 `inventory_client.release(order_id, sku, qty)` 释放预占库存，再调用 `order_client.cancel_order(order_id)` 取消订单；\n  * 若第 2 步库存预占失败（仅第 1 步成功）：只调用 `order_client.cancel_order(order_id)`（库存未预占成功，不调 release）；\n  * 若第 1 步订单创建失败：不做任何补偿调用。\n  每执行一个补偿动作都往补偿日志里追加一条 dict（字段 `order_id`、固定动作名 `action`、`timestamp`），其中 `action` 取值固定为：`'cancel_order'`（取消订单补偿）、`'release_stock'`（释放库存补偿）、`'refund_points'`（退积分补偿，若实现了积分逆序补偿可使用）。补偿完成后 `execute_order` 返回 `{\"order_id\": order_id, \"status\": \"COMPENSATED\", \"error\": <错误摘要字符串>}`（不要向上抛异常导致主流程崩溃）。\n- `query_compensation_logs(self) -> list[dict]`：返回全部已发生的补偿日志列表（按发生顺序，含上述 `action` 与 `order_id`）。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
@@ -129,23 +257,85 @@
         "hitl_reason": null
       },
       {
-        "node_id": "node_review_doc",
-        "title": "代码审查与工程文档汇总",
-        "goal_description": "审查 solution.py 的安全与规范问题（硬编码密钥、异常处理、日志完整性），并撰写 README 说明 Saga 流程、接口用法与补偿日志查询方式。",
+        "node_id": "node_test_execution",
+        "title": "沙箱测试执行与缺陷定位",
+        "goal_description": "在沙箱运行 pytest 执行全部单元测试，给出客观验收结论，对失败用例进行缺陷定位并反馈修复建议。",
+        "required_tags": [
+          "testing",
+          "debug"
+        ],
+        "aux_tags": [
+          "python"
+        ],
+        "preferred_role": "TesterAgent",
+        "depends_on": [
+          "node_unit_tests",
+          "node_core_saga_engine",
+          "node_compensation_logic",
+          "node_compensation_logs",
+          "node_fault_injection_clients"
+        ],
+        "extra_constraints": "输出测试执行报告，包含通过/失败用例清单与缺陷定位结论。\n【精确接口契约】交付 solution.py，顶层定义类 SagaCoordinator(order_client=None, inventory_client=None, points_client=None)。支持通过构造函数注入三个客户端对象（若不传则内部提供简单的内存默认实现）。客户端方法协议如下（测试会注入自己的 Python 记录型客户端对象验证调用顺序与参数）：\n1) order_client: `create_order(order_id: str, user_id: str, amount: float) -> None`、`cancel_order(order_id: str) -> None`\n2) inventory_client: `reserve(order_id: str, sku: str, qty: int) -> None`（库存不足抛 ValueError）、`release(order_id: str, sku: str, qty: int) -> None`\n3) points_client: `deduct(user_id: str, points: int, order_id: str) -> None`（积分异常时抛 RuntimeError 或 ValueError）、`refund(user_id: str, points: int, order_id: str) -> None`\n\n主方法 `execute_order(order_req: dict) -> dict`：order_req 含键 `order_id` (str)、`user_id` (str)、`sku` (str)、`qty` (int)、`amount` (float)、`points` (int)。严格按顺序执行三步正向调用：① `order_client.create_order(order_id, user_id, amount)` → ② `inventory_client.reserve(order_id, sku, qty)` → ③ `points_client.deduct(user_id, points, order_id)`。\n- 全部成功：返回 `{\"order_id\": order_id, \"status\": \"COMPLETED\"}`，不记录补偿日志。\n- 任一步抛异常（Exception 子类）时，按**逆序**对已执行成功的步骤做补偿（只补偿已成功执行的步骤，未成功执行的步骤不调用其补偿动作！）：\n  * 若第 3 步积分扣减失败（前 2 步已成功）：先调用 `inventory_client.release(order_id, sku, qty)` 释放预占库存，再调用 `order_client.cancel_order(order_id)` 取消订单；\n  * 若第 2 步库存预占失败（仅第 1 步成功）：只调用 `order_client.cancel_order(order_id)`（库存未预占成功，不调 release）；\n  * 若第 1 步订单创建失败：不做任何补偿调用。\n  每执行一个补偿动作都往补偿日志里追加一条 dict（字段 `order_id`、固定动作名 `action`、`timestamp`），其中 `action` 取值固定为：`'cancel_order'`（取消订单补偿）、`'release_stock'`（释放库存补偿）、`'refund_points'`（退积分补偿，若实现了积分逆序补偿可使用）。补偿完成后 `execute_order` 返回 `{\"order_id\": order_id, \"status\": \"COMPENSATED\", \"error\": <错误摘要字符串>}`（不要向上抛异常导致主流程崩溃）。\n- `query_compensation_logs(self) -> list[dict]`：返回全部已发生的补偿日志列表（按发生顺序，含上述 `action` 与 `order_id`）。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_code_review",
+        "title": "代码审查与安全规范检查",
+        "goal_description": "审查 solution.py 代码质量与安全规范，检查硬编码密钥、异常处理完整性、补偿幂等性、日志完整性等，输出审查意见。",
         "required_tags": [
           "review",
           "security"
         ],
         "aux_tags": [
-          "markdown",
           "python"
         ],
         "preferred_role": "DocReviewerAgent",
         "depends_on": [
-          "node_code_coordinator",
-          "node_test_saga"
+          "node_test_execution"
         ],
-        "extra_constraints": "审查结论需明确是否满足库存不足无脏写、积分异常自动释放库存、补偿日志完整三项验收重点。",
+        "extra_constraints": "审查需覆盖安全规范与 Saga 补偿逻辑正确性。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_readme_report",
+        "title": "工程 README 与验收报告撰写",
+        "goal_description": "撰写工程 README 文档，说明 SagaCoordinator 使用方法、三步流程与补偿机制、故障注入方式、query_compensation_logs() 接口说明及测试验收结论。",
+        "required_tags": [
+          "markdown",
+          "review"
+        ],
+        "aux_tags": [
+          "python"
+        ],
+        "preferred_role": "DocReviewerAgent",
+        "depends_on": [
+          "node_code_review"
+        ],
+        "extra_constraints": "文档需包含接口使用示例与验收结论汇总。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,

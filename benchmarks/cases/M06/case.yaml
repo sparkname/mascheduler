@@ -1,0 +1,45 @@
+id: M06
+case_id: M06
+title: 优惠券发放与核销
+level: medium
+level_label: 中等
+kind: module
+requirement: 实现优惠券模板（满减/折扣、有效期、发行量）领取与下单核销逻辑，防一人超领与过期使用
+preferred_role_hints:
+- python
+- coding
+- algorithm
+expected_file: solution.py
+expected_signature: solution.py
+contract_prompt: '交付 solution.py，顶层定义类 CouponService()（无参构造）。方法签名：
+
+  - create_template(kind: str, value: float, min_amount: float = 0.0, valid_days:
+  float = 7, total_count: int = 100, per_user_limit: int = 1, start_ts: float | None
+  = None) -> int：创建模板返回 template_id。kind 只能是 ''full_reduce''（满减：优惠 value 元）或 ''discount''（折扣：value
+  为折扣率如 0.8 表示 8 折，优惠金额 = order_amount * (1 - value)）。
+
+  - claim(user_id: str, template_id: int, now: float | None = None) -> int：领取一张券返回
+  coupon_id。以下情况抛 ValueError：模板不存在；累计领取数已达 total_count（超库存）；该用户累计领取数已达 per_user_limit（超人均限领）。now
+  为 None 时用 time.time()。
+
+  - redeem(user_id: str, coupon_id: int, order_amount: float, now: float | None =
+  None) -> float：核销返回实际优惠金额（float，保留 2 位小数）。以下情况抛 ValueError 且券状态不变：券不存在或不属于该 user_id；券已被核销过（不可重复核销）；当前时间
+  now 晚于领取时间 + valid_days*86400（过期不可用）；order_amount 小于 min_amount（不满足满减/折扣门槛）。满减优惠额为
+  min(value, order_amount)，折扣优惠额为 round(order_amount*(1-value), 2)，均非负。'
+score_threshold: 0.85
+score_weights:
+  pytest: 0.5
+  acceptance: 0.3
+  static: 0.2
+success_rule: CaseScore >= 0.85 and PytestPassRate > 0
+test_focus: 密封 pytest（test_case.py）+ 非 pytest 验收点（checks.py）+ AST 静态规则
+acceptance_rules:
+- type: entry_file
+  path: solution.py
+  min_bytes: 250
+- type: schema_tokens
+  tokens:
+  - CouponService
+  - create_template
+  - claim
+  - redeem

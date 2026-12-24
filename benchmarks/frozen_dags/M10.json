@@ -1,17 +1,17 @@
 {
   "case_id": "M10",
-  "frozen_at": "2026-12-24T13:39:59.210432+08:00",
+  "frozen_at": "2026-12-24T14:45:04.747304+08:00",
   "model": "deepseek-ai/DeepSeek-V4.1-Flash",
   "source": "Planner",
   "planner_attempts": 1,
-  "node_count": 5,
+  "node_count": 6,
   "dag": {
     "root_goal": "实现银行账户事务模块 solution.py（BankService(db_path=':memory:') 类），提供 open_account(name, initial_balance)->account_id、deposit、withdraw 与 transfer(from_id, to_id, amount)->tx_id 转账接口，转账使用数据库事务保证原子性（任一方失败全部回滚）并记录流水表 query_transactions(account_id)。",
     "nodes": [
       {
-        "node_id": "plan_requirements",
+        "node_id": "node_requirements_plan",
         "title": "需求分析与任务拆解",
-        "goal_description": "分析银行账户事务模块需求，明确 BankService 类接口签名（open_account/deposit/withdraw/transfer/query_transactions）、事务原子性要求与流水表语义，输出模块边界与实现要点清单。",
+        "goal_description": "梳理 BankService 的接口契约、事务原子性要求、流水表字段与边界场景（余额不足、账户不存在、金额非法、并发/回滚），输出模块边界说明与验收要点清单，明确 solution.py 顶层类与函数签名。",
         "required_tags": [
           "planning",
           "decomposition"
@@ -21,7 +21,7 @@
         ],
         "preferred_role": "PlannerAgent",
         "depends_on": [],
-        "extra_constraints": "产物入口固定为 solution.py，核心类定义在顶层",
+        "extra_constraints": "接口签名必须与用户需求完全一致：BankService(db_path=':memory:')、open_account(name, initial_balance)->account_id、deposit、withdraw、transfer(from_id, to_id, amount)->tx_id、query_transactions(account_id)。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
@@ -37,9 +37,9 @@
         "hitl_reason": null
       },
       {
-        "node_id": "design_schema_api",
+        "node_id": "node_design_schema_api",
         "title": "数据库表结构与接口设计",
-        "goal_description": "设计 SQLite 表结构（accounts 表含 account_id/name/balance，transactions 流水表含 tx_id/from_id/to_id/amount/type/created_at），输出 DDL 与各接口的输入输出字段约定及事务边界说明。",
+        "goal_description": "设计 accounts 表与 transactions 流水表的 SQL DDL（含主键、外键、金额精度、时间戳、交易类型字段），定义各接口的输入校验规则、返回值语义与异常类型，输出接口文档与建表 SQL。",
         "required_tags": [
           "database",
           "api"
@@ -49,9 +49,9 @@
         ],
         "preferred_role": "DesignerAgent",
         "depends_on": [
-          "plan_requirements"
+          "node_requirements_plan"
         ],
-        "extra_constraints": "使用 sqlite3，db_path 默认 ':memory:'，字段命名 snake_case",
+        "extra_constraints": "金额使用整数分或 Decimal 存储避免浮点误差；流水表需记录 from_account_id、to_account_id、amount、tx_type、created_at；支持 db_path=':memory:' 与文件路径两种模式。\n【精确接口契约】交付 solution.py，顶层定义类 BankService(db_path: str = ':memory:')（标准库 sqlite3，使用 BEGIN IMMEDIATE 事务保证原子性，check_same_thread=False 配合锁）。方法签名与规则：\n- open_account(name: str, initial_balance: float = 0.0) -> int：开户返回整数 account_id，initial_balance < 0 抛 ValueError。\n- get_balance(account_id: int) -> float：返回当前余额，账户不存在抛 ValueError。\n- deposit(account_id: int, amount: float) -> float：存入正数金额返回最新余额；amount <= 0 或账户不存在抛 ValueError 且余额不变。\n- withdraw(account_id: int, amount: float) -> float：取出正数金额返回最新余额；余额不足、amount <= 0 或账户不存在抛 ValueError 且余额不变。\n- transfer(from_id: int, to_id: int, amount: float) -> int：从 from_id 转 amount 到 to_id，成功在一个数据库事务内同时完成扣款、入账与流水写入，返回整数流水 tx_id。若 from_id==to_id、amount<=0、账户不存在或余额不足：必须整体回滚（两账户余额均不变、流水表不新增任何记录）并抛 ValueError。\n- query_transactions(account_id: int) -> list[dict]：返回与该账户相关（转出或转入）的流水列表（每条含 id/from_id/to_id/amount），只含已提交成功的流水。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
@@ -67,22 +67,21 @@
         "hitl_reason": null
       },
       {
-        "node_id": "code_bank_service",
-        "title": "BankService 核心实现",
-        "goal_description": "在 solution.py 顶层实现 BankService 类：open_account(name, initial_balance)->account_id、deposit、withdraw、transfer(from_id, to_id, amount)->tx_id、query_transactions(account_id)。转账须在单个数据库事务中完成扣款、入账与流水写入，任一步失败（如余额不足）全部回滚。",
+        "node_id": "node_code_core_service",
+        "title": "核心账户与存取款实现",
+        "goal_description": "在 solution.py 顶层实现 BankService 类骨架、数据库连接与建表初始化、open_account、deposit、withdraw 方法及输入校验，输出完整可导入的 solution.py。",
         "required_tags": [
           "python",
-          "coding",
-          "database"
+          "coding"
         ],
         "aux_tags": [
-          "algorithm"
+          "database"
         ],
         "preferred_role": "CoderAgent",
         "depends_on": [
-          "design_schema_api"
+          "node_design_schema_api"
         ],
-        "extra_constraints": "余额不足转账后两账户余额均不变且流水无半截记录；金额校验为正数；异常需抛出明确错误",
+        "extra_constraints": "所有类与函数定义在 solution.py 顶层；使用 sqlite3 标准库；金额校验拒绝负数与零；账户不存在抛出明确异常。\n【精确接口契约】交付 solution.py，顶层定义类 BankService(db_path: str = ':memory:')（标准库 sqlite3，使用 BEGIN IMMEDIATE 事务保证原子性，check_same_thread=False 配合锁）。方法签名与规则：\n- open_account(name: str, initial_balance: float = 0.0) -> int：开户返回整数 account_id，initial_balance < 0 抛 ValueError。\n- get_balance(account_id: int) -> float：返回当前余额，账户不存在抛 ValueError。\n- deposit(account_id: int, amount: float) -> float：存入正数金额返回最新余额；amount <= 0 或账户不存在抛 ValueError 且余额不变。\n- withdraw(account_id: int, amount: float) -> float：取出正数金额返回最新余额；余额不足、amount <= 0 或账户不存在抛 ValueError 且余额不变。\n- transfer(from_id: int, to_id: int, amount: float) -> int：从 from_id 转 amount 到 to_id，成功在一个数据库事务内同时完成扣款、入账与流水写入，返回整数流水 tx_id。若 from_id==to_id、amount<=0、账户不存在或余额不足：必须整体回滚（两账户余额均不变、流水表不新增任何记录）并抛 ValueError。\n- query_transactions(account_id: int) -> list[dict]：返回与该账户相关（转出或转入）的流水列表（每条含 id/from_id/to_id/amount），只含已提交成功的流水。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
@@ -98,9 +97,40 @@
         "hitl_reason": null
       },
       {
-        "node_id": "test_bank_service",
-        "title": "边界单元测试与验证",
-        "goal_description": "编写 pytest 测试覆盖开户、存取款、正常转账、余额不足转账回滚（两账户余额不变且流水无半截记录）、自转账、非法金额等边界场景，在沙箱运行并给出验收结论与缺陷定位。（涉及核心代码文件 solution.py）",
+        "node_id": "node_code_transfer_tx",
+        "title": "转账事务与流水查询实现",
+        "goal_description": "在已有 solution.py 基础上完善 transfer(from_id, to_id, amount)->tx_id 与 query_transactions(account_id)：使用数据库事务保证扣款与入账原子性，任一方失败（余额不足、账户不存在、金额非法）全部回滚且不写入半截流水记录，输出完整 solution.py。",
+        "required_tags": [
+          "coding",
+          "algorithm"
+        ],
+        "aux_tags": [
+          "database",
+          "python"
+        ],
+        "preferred_role": "CoderAgent",
+        "depends_on": [
+          "node_code_core_service"
+        ],
+        "extra_constraints": "必须串行在核心实现之后修改同一入口文件 solution.py 并输出完整文件；转账失败时两账户余额均不变且流水表无新增记录；query_transactions 按时间倒序返回该账户相关流水。\n【精确接口契约】交付 solution.py，顶层定义类 BankService(db_path: str = ':memory:')（标准库 sqlite3，使用 BEGIN IMMEDIATE 事务保证原子性，check_same_thread=False 配合锁）。方法签名与规则：\n- open_account(name: str, initial_balance: float = 0.0) -> int：开户返回整数 account_id，initial_balance < 0 抛 ValueError。\n- get_balance(account_id: int) -> float：返回当前余额，账户不存在抛 ValueError。\n- deposit(account_id: int, amount: float) -> float：存入正数金额返回最新余额；amount <= 0 或账户不存在抛 ValueError 且余额不变。\n- withdraw(account_id: int, amount: float) -> float：取出正数金额返回最新余额；余额不足、amount <= 0 或账户不存在抛 ValueError 且余额不变。\n- transfer(from_id: int, to_id: int, amount: float) -> int：从 from_id 转 amount 到 to_id，成功在一个数据库事务内同时完成扣款、入账与流水写入，返回整数流水 tx_id。若 from_id==to_id、amount<=0、账户不存在或余额不足：必须整体回滚（两账户余额均不变、流水表不新增任何记录）并抛 ValueError。\n- query_transactions(account_id: int) -> list[dict]：返回与该账户相关（转出或转入）的流水列表（每条含 id/from_id/to_id/amount），只含已提交成功的流水。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_test_unit",
+        "title": "单元测试与边界验证",
+        "goal_description": "编写 pytest 测试覆盖 open_account、deposit、withdraw、transfer、query_transactions，重点验证余额不足转账后两账户余额均不变且流水无半截记录、账户不存在、金额非法、自转账等边界场景，并在沙箱运行给出客观验收结论与缺陷定位。",
         "required_tags": [
           "testing",
           "edge-case"
@@ -111,9 +141,10 @@
         ],
         "preferred_role": "TesterAgent",
         "depends_on": [
-          "code_bank_service"
+          "node_code_transfer_tx",
+          "node_code_core_service"
         ],
-        "extra_constraints": "测试需可直接 from solution import BankService 导入",
+        "extra_constraints": "测试需使用 ':memory:' 与临时文件两种 db_path；断言失败需给出具体缺陷定位信息。\n【精确接口契约】交付 solution.py，顶层定义类 BankService(db_path: str = ':memory:')（标准库 sqlite3，使用 BEGIN IMMEDIATE 事务保证原子性，check_same_thread=False 配合锁）。方法签名与规则：\n- open_account(name: str, initial_balance: float = 0.0) -> int：开户返回整数 account_id，initial_balance < 0 抛 ValueError。\n- get_balance(account_id: int) -> float：返回当前余额，账户不存在抛 ValueError。\n- deposit(account_id: int, amount: float) -> float：存入正数金额返回最新余额；amount <= 0 或账户不存在抛 ValueError 且余额不变。\n- withdraw(account_id: int, amount: float) -> float：取出正数金额返回最新余额；余额不足、amount <= 0 或账户不存在抛 ValueError 且余额不变。\n- transfer(from_id: int, to_id: int, amount: float) -> int：从 from_id 转 amount 到 to_id，成功在一个数据库事务内同时完成扣款、入账与流水写入，返回整数流水 tx_id。若 from_id==to_id、amount<=0、账户不存在或余额不足：必须整体回滚（两账户余额均不变、流水表不新增任何记录）并抛 ValueError。\n- query_transactions(account_id: int) -> list[dict]：返回与该账户相关（转出或转入）的流水列表（每条含 id/from_id/to_id/amount），只含已提交成功的流水。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
@@ -129,23 +160,22 @@
         "hitl_reason": null
       },
       {
-        "node_id": "review_and_docs",
+        "node_id": "node_review_docs",
         "title": "代码审查与工程文档",
-        "goal_description": "审查 solution.py 是否存在 SQL 注入、硬编码密钥、事务未提交/未回滚等安全与规范问题，并撰写 README 说明接口用法、事务保证与测试结论。",
+        "goal_description": "审查 solution.py 是否存在硬编码密钥、SQL 注入（字符串拼接 SQL）、事务未提交/未回滚等安全与规范问题，并撰写 README 说明接口用法、事务语义与测试结论。",
         "required_tags": [
           "review",
-          "security",
-          "markdown"
+          "security"
         ],
         "aux_tags": [
+          "markdown",
           "python"
         ],
         "preferred_role": "DocReviewerAgent",
         "depends_on": [
-          "code_bank_service",
-          "test_bank_service"
+          "node_test_unit"
         ],
-        "extra_constraints": "SQL 使用参数化查询，审查结论需明确通过或列出缺陷",
+        "extra_constraints": "SQL 必须使用参数化占位符；审查结论需明确列出发现的问题与修复建议。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,

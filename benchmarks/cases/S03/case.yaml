@@ -1,0 +1,35 @@
+id: S03
+case_id: S03
+title: 短链生成与解析核心
+level: easy
+level_label: 简单
+kind: module
+requirement: 实现短链 ID 生成（Base62 编解码或哈希映射）、碰撞处理与过期时间判断的纯逻辑模块
+preferred_role_hints:
+- python
+- coding
+- algorithm
+expected_file: solution.py
+expected_signature: solution.py
+contract_prompt: '交付 solution.py，顶层定义类 ShortLinkCodec(expire_seconds: float = 3600)。方法签名：encode(self,
+  url: str, now: float | None = None) -> str，decode(self, code: str, now: float |
+  None = None) -> str（now 为 None 时用 time.time()）。规则：encode 对非空 url 生成 Base62 字符集 [0-9A-Za-z]
+  组成的非空短码；不同 url 生成的短码绝不重复（碰撞时自动再分配新码，或同一未过期 url 幂等返回同一短码均可，但测试仅要求不同 url 短码互不相同）。内部存储
+  (url, created_at)：当 now - created_at > expire_seconds 时该短链过期。decode 对存在且未过期的短码返回原始
+  url；对不存在、格式非法或已过期的短码必须抛 ValueError（不允许返回 None 或空串）。支持快速连续生成 10000 个不同 url 无重复且总耗时
+  < 5 秒。'
+score_threshold: 0.85
+score_weights:
+  pytest: 0.5
+  acceptance: 0.3
+  static: 0.2
+success_rule: CaseScore >= 0.85 and PytestPassRate > 0
+test_focus: 密封 pytest（test_case.py）+ 非 pytest 验收点（checks.py）+ AST 静态规则
+acceptance_rules:
+- type: entry_file
+  path: solution.py
+  min_bytes: 120
+- type: regex
+  name: Base62 字符表定义
+  pattern: 0-9A-Za-z|0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz|base62
+  must: true

@@ -1,0 +1,62 @@
+id: C07
+case_id: C07
+title: API 网关核心中间件
+level: hard
+level_label: 复杂
+kind: fastapi
+requirement: 实现支持路由转发映射、JWT/Token 鉴权中间件、按路由维度限流、请求日志落盘与请求耗时响应头的网关核心
+preferred_role_hints:
+- api
+- python
+- architecture
+expected_file: app/main.py
+expected_signature: 'app/main.py -> app: FastAPI'
+contract_prompt: '交付 app/main.py 暴露 app（FastAPI）。网关路由请用装饰器显式声明后端模拟业务接口：`@app.get("/api/hello")`（返回
+  JSON `{"msg": "hello"}`）与 `@app.get("/api/orders")`（返回 JSON `{"orders": []}`）。另显式声明免鉴权的
+  `@app.get("/health")`（返回 {"status": "ok"}）、`@app.post("/gw/config")` 与 `@app.get("/gw/logs")`（/gw/config
+  与 /gw/logs 均不受鉴权限制）。
+
+  通过 FastAPI 中间件（@app.middleware(''http'') 或 BaseHTTPMiddleware）统一实现以下网关规则：
+
+  1. 鉴权：所有以 `/api/` 开头的路径必须携带请求头 `Authorization: Bearer <token>`，且 `<token>` 在当前有效
+  token 列表内（默认有效列表 `["demo-token"]`）。缺失 Authorization、格式错误或 token 无效一律返回 HTTP 401。
+
+  2. 按路由维度限流：对通过鉴权的 `/api/` 请求按**路由 path**（request.url.path，不含查询串）做滑动窗口限流；在窗口 `rate_window_sec`
+  秒内某 path 已放行请求数 >= `rate_limit` 时返回 HTTP 429。默认 rate_limit=1000, rate_window_sec=60。`POST
+  /gw/config` 接收 JSON {"valid_tokens": list[str] | None, "rate_limit": int | None,
+  "rate_window_sec": float | None}（支持部分字段更新，未传字段保持原值），更新配置时重置限流窗口计数器并返回 200。
+
+  3. 路由映射：鉴权通过但未匹配的 `/api/...` 路径返回 HTTP 404。
+
+  4. 耗时响应头：中间件为所有请求（含 200/401/404/429）的响应添加非空响应头 `X-Response-Time`（字符串毫秒耗时）。
+
+  5. 请求日志：中间件将请求记录到内存或 SQLite 日志表；`GET /gw/logs` 返回 JSON 数组，每条含 `path` (str) 与 `status_code`
+  (int) 字段。'
+score_threshold: 0.85
+score_weights:
+  pytest: 0.5
+  acceptance: 0.3
+  static: 0.2
+success_rule: CaseScore >= 0.85 and PytestPassRate > 0
+test_focus: 密封 pytest（test_case.py）+ 非 pytest 验收点（checks.py）+ AST 静态规则
+acceptance_rules:
+- type: entry_file
+  path: app/main.py
+  min_bytes: 350
+- type: openapi_paths
+  name: OpenAPI 显式声明网关后端与健康路由
+  routes:
+  - - GET
+    - /api/hello
+  - - GET
+    - /api/orders
+  - - GET
+    - /health
+  - - POST
+    - /gw/config
+  - - GET
+    - /gw/logs
+- type: regex
+  name: 网关中间件与耗时响应头
+  pattern: X-Response-Time|middleware
+  must: true

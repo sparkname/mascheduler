@@ -1,0 +1,53 @@
+id: C09
+case_id: C09
+title: 大文件分片上传与合并服务
+level: hard
+level_label: 复杂
+kind: module
+requirement: 实现文件分片初始化（分配 upload_id）、单片上传校验 MD5、断点续传（已传分片查询）、全部分片合并与秒传检查
+preferred_role_hints:
+- python
+- coding
+- algorithm
+expected_file: solution.py
+expected_signature: solution.py
+contract_prompt: '交付 solution.py，顶层定义类 MultipartUploadManager(storage_dir: str)（构造传入本地存储根目录，自动
+  mkdir(parents=True, exist_ok=True)；测试会用 pytest 的 tmp_path 目录构造，不得在模块 import 时写固定路径）。**分片下标
+  chunk_index 从 0 开始**，范围 0..total_chunks-1。方法：
+
+  - init_upload(file_name: str, total_chunks: int, file_md5: str | None = None) ->
+  str：创建上传任务返回字符串 upload_id；total_chunks <= 0 抛 ValueError。若 file_md5 非 None 且服务端
+  storage_dir 中已有此前合并完成且 MD5 相同的文件记录（或同目录下存在对应的完成文件），本次上传支持**秒传**：is_instant_upload(upload_id)
+  返回 True，且无需上传任何分片即可调用 complete_upload 直接返回完整 bytes。
+
+  - upload_chunk(upload_id: str, chunk_index: int, data: bytes, expected_md5: str
+  | None = None) -> str：上传指定分片。upload_id 不存在或 chunk_index 越界（<0 或 >= total_chunks）抛
+  ValueError；data 必须为 bytes。若 expected_md5 非 None 且不等于 `hashlib.md5(data).hexdigest()`：抛
+  ValueError，**且不得把该分片记入已上传列表**。成功将分片写入磁盘持久化（支持断点续传与重复上传同下标覆盖、乱序上传），返回该分片的 md5 hex
+  字符串（小写）。
+
+  - list_uploaded_chunks(upload_id: str) -> list[int]：返回该任务已成功上传的分片下标升序列表（整数）。
+
+  - is_instant_upload(upload_id: str) -> bool：该任务是否满足秒传（已在服务端匹配到完整文件）。
+
+  - complete_upload(upload_id: str) -> bytes：若非秒传且未收齐全部 total_chunks 个分片（缺 1 个也不行），抛
+  ValueError 且异常文本 `str(e)` 中必须包含某个缺失分片号数字（如缺下标 2 则包含 `"2"`）；收齐后严格按分片下标 0..N-1 顺序拼接返回完整
+  `bytes`（二进制任意字节原样保留），并将合并后的完整内容缓存到 storage_dir 供相同 file_md5 的后续任务秒传。upload_id 不存在抛
+  ValueError。'
+score_threshold: 0.85
+score_weights:
+  pytest: 0.5
+  acceptance: 0.3
+  static: 0.2
+success_rule: CaseScore >= 0.85 and PytestPassRate > 0
+test_focus: 密封 pytest（test_case.py）+ 非 pytest 验收点（checks.py）+ AST 静态规则
+acceptance_rules:
+- type: entry_file
+  path: solution.py
+  min_bytes: 300
+- type: schema_tokens
+  tokens:
+  - init_upload
+  - upload_chunk
+  - complete_upload
+  - md5

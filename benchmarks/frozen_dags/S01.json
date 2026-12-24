@@ -1,57 +1,27 @@
 {
   "case_id": "S01",
-  "frozen_at": "2026-12-24T13:39:40.597909+08:00",
+  "frozen_at": "2026-12-24T14:45:04.665782+08:00",
   "model": "deepseek-ai/DeepSeek-V4.1-Flash",
   "source": "Planner",
   "planner_attempts": 1,
-  "node_count": 6,
+  "node_count": 4,
   "dag": {
     "root_goal": "实现线程安全的内存滑动窗口限流器，支持自定义窗口秒数与最大请求数，提供 SlidingWindowRateLimiter(window_seconds, max_requests) 类及 allow(key) 接口（支持传入当前时间戳可选参数便于测试），窗口边界准确且不串 key。",
     "nodes": [
       {
-        "node_id": "node_plan_requirements",
-        "title": "需求分析与任务拆解",
-        "goal_description": "梳理滑动窗口限流器的核心语义：窗口秒数与最大请求数参数校验、allow(key, now=None) 接口签名、时间戳可选参数用于测试、线程安全要求、窗口边界判定规则（左开右闭或左闭右开需明确）以及不同 key 之间状态隔离；输出模块边界说明与验收要点清单，明确产物入口为 solution.py 顶层定义。",
-        "required_tags": [
-          "planning",
-          "decomposition"
-        ],
-        "aux_tags": [
-          "architecture"
-        ],
-        "preferred_role": "PlannerAgent",
-        "depends_on": [],
-        "extra_constraints": "明确窗口边界判定语义与时间戳单位（秒，浮点或整数均可），不得编造具体测试代码",
-        "manual_agent_id": null,
-        "model_tier": "main",
-        "max_retries": 3,
-        "retry_count": 0,
-        "timeout_sec": 180,
-        "status": "PENDING",
-        "context_version": 1,
-        "row_version": 1,
-        "assigned_agent_id": null,
-        "critic_score": null,
-        "blocked_by_hitl": false,
-        "output_ref": null,
-        "hitl_reason": null
-      },
-      {
-        "node_id": "node_design_api",
-        "title": "类接口与数据结构设计",
-        "goal_description": "设计 SlidingWindowRateLimiter 类的公开接口与内部数据结构：构造参数 window_seconds、max_requests 的校验规则，allow(key, now=None) 的返回类型与语义，内部按 key 存储时间戳队列的结构（如 dict[key] -> deque），锁的粒度与加锁范围，以及时间戳获取策略（now 为 None 时使用 time.time()）。输出接口说明文档与模块边界说明。",
+        "node_id": "design_limiter",
+        "title": "限流器接口与数据结构设计",
+        "goal_description": "明确 SlidingWindowRateLimiter(window_seconds, max_requests) 的构造参数校验规则、allow(key, now=None) 的语义与返回值约定（允许返回 True/拒绝返回 False）、时间戳来源（now 可选，默认 time.time()）、滑动窗口边界判定规则（窗口为 (now - window_seconds, now] 或等价定义，需明确边界点是否计入）、按 key 隔离的存储结构（dict[key] -> 时间戳队列）以及线程安全方案（threading.Lock 保护读写）。输出接口说明与模块边界文档，供编码节点直接实现。",
         "required_tags": [
           "architecture",
           "api"
         ],
         "aux_tags": [
-          "python"
+          "decomposition"
         ],
         "preferred_role": "DesignerAgent",
-        "depends_on": [
-          "node_plan_requirements"
-        ],
-        "extra_constraints": "接口签名必须为 SlidingWindowRateLimiter(window_seconds, max_requests) 与 allow(key, now=None)，所有定义位于 solution.py 顶层",
+        "depends_on": [],
+        "extra_constraints": "所有核心类与函数必须定义在 solution.py 顶层，便于 from solution import SlidingWindowRateLimiter；不得引入第三方依赖，仅使用 Python 标准库；明确窗口边界与不同 key 隔离的判定规则。\n【精确接口契约】交付 solution.py，顶层定义类 SlidingWindowRateLimiter(window_seconds: float, max_requests: int)。方法签名：allow(self, key: str, now: float | None = None) -> bool（now 为 None 时用 time.time()）。窗口采用左开右闭区间 (now - window_seconds, now]：时间戳恰好等于 now - window_seconds 的历史请求视为已过期并淘汰，不计入窗口；当前请求到来前若窗口内已有请求数 >= max_requests 则拒绝返回 False（且不记录本次），否则记录本次时间戳返回 True。key 之间计数完全隔离。内部必须使用 threading.Lock（或 RLock）保证多线程并发安全，禁止模块级全局可变列表。窗口边界规则：now - window_seconds 整点时刻恰好过期（例如 window=10 时 t=0 的请求在 now=10 时已不计入，now=9.999 时仍计入）。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
@@ -67,52 +37,22 @@
         "hitl_reason": null
       },
       {
-        "node_id": "node_impl_core",
-        "title": "限流器核心实现",
-        "goal_description": "在 solution.py 顶层实现 SlidingWindowRateLimiter 类：构造参数校验（window_seconds > 0、max_requests >= 1 且为整数），allow(key, now=None) 方法，使用 threading.Lock 保证线程安全，按 key 维护时间戳队列，每次调用先清理窗口外的时间戳再判断是否达到 max_requests，未超限则记录当前时间戳并返回 True，否则返回 False；确保不同 key 的状态完全隔离。",
+        "node_id": "code_limiter",
+        "title": "滑动窗口限流器核心实现",
+        "goal_description": "在 solution.py 顶层实现 SlidingWindowRateLimiter 类：__init__(self, window_seconds, max_requests) 校验参数合法性并初始化按 key 隔离的时间戳存储与 threading.Lock；allow(self, key, now=None) 在锁保护下清理过期时间戳、判断窗口内请求数是否达到 max_requests、未超限则记录当前时间戳并返回 True，超限返回 False；now 为 None 时使用 time.time()，传入 now 时使用该时间戳以便测试。保证窗口边界准确、不同 key 互不影响、多线程并发调用安全。输出完整可导入的 solution.py。",
         "required_tags": [
           "python",
-          "coding"
-        ],
-        "aux_tags": [
+          "coding",
           "algorithm"
         ],
-        "preferred_role": "CoderAgent",
-        "depends_on": [
-          "node_design_api"
-        ],
-        "extra_constraints": "仅使用 Python 标准库；不得使用全局可变状态导致 key 串扰；now 参数为 None 时使用 time.time()",
-        "manual_agent_id": null,
-        "model_tier": "main",
-        "max_retries": 3,
-        "retry_count": 0,
-        "timeout_sec": 180,
-        "status": "PENDING",
-        "context_version": 1,
-        "row_version": 1,
-        "assigned_agent_id": null,
-        "critic_score": null,
-        "blocked_by_hitl": false,
-        "output_ref": null,
-        "hitl_reason": null
-      },
-      {
-        "node_id": "node_impl_boundary",
-        "title": "窗口边界与并发细节实现",
-        "goal_description": "在核心实现基础上完善窗口边界判定逻辑：明确时间戳等于窗口起点或终点时的淘汰规则，保证窗口内计数准确；处理同一时间戳多次调用、时间戳回退、浮点时间戳等边界情况；确保清理过期时间戳的操作在锁内完成，避免并发下的计数偏差。（涉及核心代码文件 solution.py）",
-        "required_tags": [
-          "algorithm",
-          "coding"
-        ],
         "aux_tags": [
-          "edge-case",
           "debug"
         ],
         "preferred_role": "CoderAgent",
         "depends_on": [
-          "node_impl_core"
+          "design_limiter"
         ],
-        "extra_constraints": "边界语义需与设计文档一致，不得引入额外依赖",
+        "extra_constraints": "仅使用 Python 标准库；入口文件固定为 solution.py；类与函数定义在顶层；不得硬编码密钥或使用全局可变共享状态绕过锁。\n【精确接口契约】交付 solution.py，顶层定义类 SlidingWindowRateLimiter(window_seconds: float, max_requests: int)。方法签名：allow(self, key: str, now: float | None = None) -> bool（now 为 None 时用 time.time()）。窗口采用左开右闭区间 (now - window_seconds, now]：时间戳恰好等于 now - window_seconds 的历史请求视为已过期并淘汰，不计入窗口；当前请求到来前若窗口内已有请求数 >= max_requests 则拒绝返回 False（且不记录本次），否则记录本次时间戳返回 True。key 之间计数完全隔离。内部必须使用 threading.Lock（或 RLock）保证多线程并发安全，禁止模块级全局可变列表。窗口边界规则：now - window_seconds 整点时刻恰好过期（例如 window=10 时 t=0 的请求在 now=10 时已不计入，now=9.999 时仍计入）。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
@@ -128,22 +68,22 @@
         "hitl_reason": null
       },
       {
-        "node_id": "node_test_verify",
-        "title": "边界与并发测试验证",
-        "goal_description": "编写 pytest 测试覆盖：模拟时间戳推进验证窗口边界（恰好等于窗口秒数时旧请求应被淘汰）、超过 max_requests 时拒绝、不同 key 之间互不影响、now 参数为 None 时的默认行为、构造参数非法时的异常、多线程并发调用下总通过数不超过 max_requests；在沙箱运行 pytest 并给出客观验收结论与缺陷定位。（涉及核心代码文件 solution.py）",
+        "node_id": "test_limiter",
+        "title": "限流器边界与并发测试验证",
+        "goal_description": "编写 pytest 测试用例并在沙箱运行，覆盖：模拟时间戳下的窗口边界（恰好等于窗口秒数、刚过期、窗口内未过期）、超过 max_requests 阈值拒绝、不同 key 相互隔离、now 参数缺省与显式传入、多线程并发调用下计数准确且无异常。给出客观验收结论与缺陷定位，若发现缺陷反馈给编码节点修复。",
         "required_tags": [
           "testing",
-          "edge-case"
+          "edge-case",
+          "debug"
         ],
         "aux_tags": [
-          "debug",
           "python"
         ],
         "preferred_role": "TesterAgent",
         "depends_on": [
-          "node_impl_boundary"
+          "code_limiter"
         ],
-        "extra_constraints": "测试通过 from solution import SlidingWindowRateLimiter 导入，不修改 solution.py 的公开接口",
+        "extra_constraints": "测试通过 from solution import SlidingWindowRateLimiter 导入；使用显式 now 时间戳模拟时间推进，避免依赖真实 sleep；输出 pytest 运行结果与验收结论。\n【精确接口契约】交付 solution.py，顶层定义类 SlidingWindowRateLimiter(window_seconds: float, max_requests: int)。方法签名：allow(self, key: str, now: float | None = None) -> bool（now 为 None 时用 time.time()）。窗口采用左开右闭区间 (now - window_seconds, now]：时间戳恰好等于 now - window_seconds 的历史请求视为已过期并淘汰，不计入窗口；当前请求到来前若窗口内已有请求数 >= max_requests 则拒绝返回 False（且不记录本次），否则记录本次时间戳返回 True。key 之间计数完全隔离。内部必须使用 threading.Lock（或 RLock）保证多线程并发安全，禁止模块级全局可变列表。窗口边界规则：now - window_seconds 整点时刻恰好过期（例如 window=10 时 t=0 的请求在 now=10 时已不计入，now=9.999 时仍计入）。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
@@ -159,22 +99,22 @@
         "hitl_reason": null
       },
       {
-        "node_id": "node_review_docs",
-        "title": "代码审查与文档汇总",
-        "goal_description": "审查 solution.py 的线程安全实现、锁使用是否正确、是否存在硬编码或安全隐患、接口是否符合约定；撰写 README 说明类用法、参数含义、窗口边界语义与线程安全保证，并汇总测试验收结论。",
+        "node_id": "review_docs",
+        "title": "代码审查与工程文档汇总",
+        "goal_description": "审查 solution.py 的线程安全实现（锁粒度、异常路径下锁释放、参数校验）、窗口边界逻辑正确性与 key 隔离性，检查是否存在硬编码密钥、注入等安全规范问题；撰写 README 说明类接口、参数语义、窗口边界定义、线程安全保证与测试运行方式，并汇总测试验收结论。",
         "required_tags": [
           "review",
+          "security",
           "markdown"
         ],
         "aux_tags": [
-          "security",
           "python"
         ],
         "preferred_role": "DocReviewerAgent",
         "depends_on": [
-          "node_test_verify"
+          "test_limiter"
         ],
-        "extra_constraints": "审查结论需明确指出线程安全与 key 隔离是否满足要求",
+        "extra_constraints": "文档需明确 allow(key, now=None) 的返回值语义与窗口边界规则；审查结论需给出通过/不通过及具体问题定位。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,

@@ -1,45 +1,17 @@
 {
   "case_id": "M03",
-  "frozen_at": "2026-12-24T13:39:52.215871+08:00",
+  "frozen_at": "2026-12-24T14:45:04.717695+08:00",
   "model": "deepseek-ai/DeepSeek-V4.1-Flash",
   "source": "Planner",
   "planner_attempts": 1,
-  "node_count": 7,
+  "node_count": 6,
   "dag": {
     "root_goal": "实现学生/课程/成绩管理与统计 FastAPI 服务（app/main.py 暴露 app，SQLite 存储），提供录入成绩、按课程排名、按班级计算均分与及格率的 REST 接口，缺考 None 不计入均分，均分四舍五入保留 2 位小数并支持分页返回总数。",
     "nodes": [
       {
-        "node_id": "node_plan_scope",
-        "title": "需求拆解与模块边界规划",
-        "goal_description": "梳理学生、课程、成绩三类实体及录入成绩、按课程排名、按班级统计均分与及格率、分页返回总数等接口需求；明确缺考 None 不计入均分、均分四舍五入保留 2 位小数、SQLite 存储与 app/main.py 暴露 app 的工程约束，输出模块边界与任务依赖说明。",
-        "required_tags": [
-          "planning",
-          "decomposition"
-        ],
-        "aux_tags": [
-          "architecture"
-        ],
-        "preferred_role": "PlannerAgent",
-        "depends_on": [],
-        "extra_constraints": "明确分页参数与响应中 total 字段语义；明确 None 成绩的存储与统计口径。",
-        "manual_agent_id": null,
-        "model_tier": "main",
-        "max_retries": 3,
-        "retry_count": 0,
-        "timeout_sec": 180,
-        "status": "PENDING",
-        "context_version": 1,
-        "row_version": 1,
-        "assigned_agent_id": null,
-        "critic_score": null,
-        "blocked_by_hitl": false,
-        "output_ref": null,
-        "hitl_reason": null
-      },
-      {
-        "node_id": "node_design_api_db",
-        "title": "接口与 SQLite 数据模型设计",
-        "goal_description": "设计学生、课程、成绩表结构及 SQLite DDL；定义录入成绩、按课程排名、按班级均分与及格率统计等 REST API 的路径、方法、请求响应字段、分页参数与 total 返回格式；说明缺考 None 的存储表示和统计排除规则。",
+        "node_id": "design_api_db",
+        "title": "接口与数据库设计",
+        "goal_description": "设计学生、课程、成绩三张表及班级字段的 SQLite DDL（含外键与唯一约束），定义 REST API：录入成绩、按课程排名、按班级统计均分与及格率，明确请求/响应字段、分页参数（page/page_size）与响应中的 total 字段，输出接口文档与建表 SQL。",
         "required_tags": [
           "api",
           "database",
@@ -49,10 +21,8 @@
           "planning"
         ],
         "preferred_role": "DesignerAgent",
-        "depends_on": [
-          "node_plan_scope"
-        ],
-        "extra_constraints": "字段命名采用 snake_case；数据库使用 SQLite 内存或临时文件，不依赖外部 MySQL；均分保留 2 位小数。",
+        "depends_on": [],
+        "extra_constraints": "字段命名 snake_case；均分四舍五入保留 2 位小数；缺考成绩以 NULL 存储且不计入均分与及格率分母；分页响应必须包含 total。\n【精确接口契约】交付 app/main.py 暴露 app（FastAPI + SQLite，内存库须 StaticPool + check_same_thread=False 或临时文件 SQLite）。严格实现以下路径与契约：\n1. POST /students：JSON {\"name\": str, \"class_name\": str} -> 200/201，响应含整数 `id`。\n2. POST /courses：JSON {\"name\": str} -> 200/201，响应含整数 `id`。\n3. POST /scores：JSON {\"student_id\": int, \"course_id\": int, \"score\": float | None}（score=None 表示缺考；非 None 为 0~100 分数，超出 0~100 返回 422 或 400）-> 200/201。同一 (student_id, course_id) 重复录入时更新覆盖分数。\n4. GET /courses/{course_id}/ranking -> 200：返回 JSON 数组，每项含 `student_id` (int)、`name` (str)、`score` (float | None)，按 score 从高到低排序，缺考 score=None 排在最后。\n5. GET /classes/{class_name}/stats -> 200：返回 JSON 对象含 `avg_score`（float：该班所有非 None 成绩均分，round 2 位小数，无非空成绩为 0.0）与 `pass_rate`（float：非 None 成绩中 >=60 分者所占比例 0~1 之间，round 2 位小数）以及 `valid_count`（int 非 None 成绩条数）。注意缺考不计入均分与及格率分母。\n6. GET /scores：支持查询参数 `limit`（int，默认 20）与 `offset`（int，默认 0）-> 200 返回 {\"total\": int, \"items\": list}，total 为成绩记录总条数，items 为跳过 offset 后最多 limit 条的切片。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
@@ -68,22 +38,54 @@
         "hitl_reason": null
       },
       {
-        "node_id": "node_impl_storage",
-        "title": "SQLite 存储层与数据模型实现",
-        "goal_description": "在 app 包内实现 SQLite 连接初始化、建表与基础 CRUD，支持学生、课程、成绩录入，成绩字段允许 None 表示缺考，并提供可被 FastAPI 路由复用的数据访问函数。（涉及核心代码文件 app/main.py）",
+        "node_id": "code_stats_service",
+        "title": "统计与排名算法子模块实现",
+        "goal_description": "在独立子模块 app/services.py 中实现纯业务逻辑：成绩录入校验、按课程排名（处理并列名次与缺考 None 排序规则）、按班级计算均分（忽略 None，四舍五入保留 2 位小数）与及格率（及格线 60，None 不计入分母）、分页切片与总数统计。",
+        "required_tags": [
+          "python",
+          "coding",
+          "algorithm"
+        ],
+        "aux_tags": [
+          "edge-case"
+        ],
+        "preferred_role": "CoderAgent",
+        "depends_on": [
+          "design_api_db"
+        ],
+        "extra_constraints": "仅修改 app/services.py，不得修改 app/main.py；使用 Python 标准库 decimal 或 round 保证四舍五入语义一致；函数需可被单元测试直接导入。\n【精确接口契约】交付 app/main.py 暴露 app（FastAPI + SQLite，内存库须 StaticPool + check_same_thread=False 或临时文件 SQLite）。严格实现以下路径与契约：\n1. POST /students：JSON {\"name\": str, \"class_name\": str} -> 200/201，响应含整数 `id`。\n2. POST /courses：JSON {\"name\": str} -> 200/201，响应含整数 `id`。\n3. POST /scores：JSON {\"student_id\": int, \"course_id\": int, \"score\": float | None}（score=None 表示缺考；非 None 为 0~100 分数，超出 0~100 返回 422 或 400）-> 200/201。同一 (student_id, course_id) 重复录入时更新覆盖分数。\n4. GET /courses/{course_id}/ranking -> 200：返回 JSON 数组，每项含 `student_id` (int)、`name` (str)、`score` (float | None)，按 score 从高到低排序，缺考 score=None 排在最后。\n5. GET /classes/{class_name}/stats -> 200：返回 JSON 对象含 `avg_score`（float：该班所有非 None 成绩均分，round 2 位小数，无非空成绩为 0.0）与 `pass_rate`（float：非 None 成绩中 >=60 分者所占比例 0~1 之间，round 2 位小数）以及 `valid_count`（int 非 None 成绩条数）。注意缺考不计入均分与及格率分母。\n6. GET /scores：支持查询参数 `limit`（int，默认 20）与 `offset`（int，默认 0）-> 200 返回 {\"total\": int, \"items\": list}，total 为成绩记录总条数，items 为跳过 offset 后最多 limit 条的切片。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "code_db_layer",
+        "title": "SQLite 数据访问层实现",
+        "goal_description": "在独立子模块 app/db.py 中实现 SQLite 连接管理（支持内存或临时文件数据库）、建表初始化、学生/课程/成绩的增查操作，全部使用参数化查询防止 SQL 注入，并提供按课程与按班级的聚合查询辅助函数。",
         "required_tags": [
           "python",
           "coding",
           "database"
         ],
         "aux_tags": [
-          "debug"
+          "security"
         ],
         "preferred_role": "CoderAgent",
         "depends_on": [
-          "node_design_api_db"
+          "design_api_db",
+          "code_stats_service"
         ],
-        "extra_constraints": "使用 SQLite 内存或临时文件；避免硬编码外部数据库连接；兼容 Python 3.11。",
+        "extra_constraints": "仅修改 app/db.py，不得修改 app/main.py；禁止字符串拼接 SQL；提供可重置数据库的初始化函数便于测试。\n【精确接口契约】交付 app/main.py 暴露 app（FastAPI + SQLite，内存库须 StaticPool + check_same_thread=False 或临时文件 SQLite）。严格实现以下路径与契约：\n1. POST /students：JSON {\"name\": str, \"class_name\": str} -> 200/201，响应含整数 `id`。\n2. POST /courses：JSON {\"name\": str} -> 200/201，响应含整数 `id`。\n3. POST /scores：JSON {\"student_id\": int, \"course_id\": int, \"score\": float | None}（score=None 表示缺考；非 None 为 0~100 分数，超出 0~100 返回 422 或 400）-> 200/201。同一 (student_id, course_id) 重复录入时更新覆盖分数。\n4. GET /courses/{course_id}/ranking -> 200：返回 JSON 数组，每项含 `student_id` (int)、`name` (str)、`score` (float | None)，按 score 从高到低排序，缺考 score=None 排在最后。\n5. GET /classes/{class_name}/stats -> 200：返回 JSON 对象含 `avg_score`（float：该班所有非 None 成绩均分，round 2 位小数，无非空成绩为 0.0）与 `pass_rate`（float：非 None 成绩中 >=60 分者所占比例 0~1 之间，round 2 位小数）以及 `valid_count`（int 非 None 成绩条数）。注意缺考不计入均分与及格率分母。\n6. GET /scores：支持查询参数 `limit`（int，默认 20）与 `offset`（int，默认 0）-> 200 返回 {\"total\": int, \"items\": list}，total 为成绩记录总条数，items 为跳过 offset 后最多 limit 条的切片。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
@@ -99,54 +101,23 @@
         "hitl_reason": null
       },
       {
-        "node_id": "node_impl_stats",
-        "title": "排名与班级统计逻辑实现",
-        "goal_description": "实现按课程排名、按班级计算均分与及格率的统计函数；缺考 None 不计入均分分母，均分四舍五入保留 2 位小数，并支持分页查询与返回总数 total。（涉及核心代码文件 app/main.py）",
-        "required_tags": [
-          "python",
-          "algorithm",
-          "coding"
-        ],
-        "aux_tags": [
-          "edge-case"
-        ],
-        "preferred_role": "CoderAgent",
-        "depends_on": [
-          "node_design_api_db"
-        ],
-        "extra_constraints": "明确 None 成绩不参与均分计算；分页结果需同时返回数据列表与 total；四舍五入规则需稳定可测。",
-        "manual_agent_id": null,
-        "model_tier": "main",
-        "max_retries": 3,
-        "retry_count": 0,
-        "timeout_sec": 180,
-        "status": "PENDING",
-        "context_version": 1,
-        "row_version": 1,
-        "assigned_agent_id": null,
-        "critic_score": null,
-        "blocked_by_hitl": false,
-        "output_ref": null,
-        "hitl_reason": null
-      },
-      {
-        "node_id": "node_impl_fastapi",
-        "title": "FastAPI 应用与 REST 路由实现",
-        "goal_description": "在 app/main.py 暴露 FastAPI 应用对象 app，接入存储层与统计逻辑，提供录入成绩、按课程排名、按班级均分与及格率等 REST 接口，并实现分页参数与 total 返回。",
+        "node_id": "code_main_app",
+        "title": "FastAPI 入口集成实现",
+        "goal_description": "在 app/main.py 中暴露 FastAPI 应用对象 app，注册录入成绩、按课程排名、按班级统计均分与及格率等 REST 路由，调用 app/db.py 与 app/services.py，实现分页参数解析与响应模型（含 total），并输出完整可运行的 app/main.py。",
         "required_tags": [
           "python",
           "coding",
           "api"
         ],
         "aux_tags": [
-          "debug"
+          "architecture"
         ],
         "preferred_role": "CoderAgent",
         "depends_on": [
-          "node_impl_storage",
-          "node_impl_stats"
+          "code_stats_service",
+          "code_db_layer"
         ],
-        "extra_constraints": "产物入口固定为 app/main.py 且必须暴露 app；使用 SQLite 内存或临时文件；接口响应字段与设计文档一致。",
+        "extra_constraints": "必须输出完整 app/main.py 文件；应用对象变量名必须为 app；数据库使用 SQLite 内存或临时文件，禁止依赖外部数据库或网络。\n【精确接口契约】交付 app/main.py 暴露 app（FastAPI + SQLite，内存库须 StaticPool + check_same_thread=False 或临时文件 SQLite）。严格实现以下路径与契约：\n1. POST /students：JSON {\"name\": str, \"class_name\": str} -> 200/201，响应含整数 `id`。\n2. POST /courses：JSON {\"name\": str} -> 200/201，响应含整数 `id`。\n3. POST /scores：JSON {\"student_id\": int, \"course_id\": int, \"score\": float | None}（score=None 表示缺考；非 None 为 0~100 分数，超出 0~100 返回 422 或 400）-> 200/201。同一 (student_id, course_id) 重复录入时更新覆盖分数。\n4. GET /courses/{course_id}/ranking -> 200：返回 JSON 数组，每项含 `student_id` (int)、`name` (str)、`score` (float | None)，按 score 从高到低排序，缺考 score=None 排在最后。\n5. GET /classes/{class_name}/stats -> 200：返回 JSON 对象含 `avg_score`（float：该班所有非 None 成绩均分，round 2 位小数，无非空成绩为 0.0）与 `pass_rate`（float：非 None 成绩中 >=60 分者所占比例 0~1 之间，round 2 位小数）以及 `valid_count`（int 非 None 成绩条数）。注意缺考不计入均分与及格率分母。\n6. GET /scores：支持查询参数 `limit`（int，默认 20）与 `offset`（int，默认 0）-> 200 返回 {\"total\": int, \"items\": list}，total 为成绩记录总条数，items 为跳过 offset 后最多 limit 条的切片。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
@@ -162,22 +133,24 @@
         "hitl_reason": null
       },
       {
-        "node_id": "node_test_acceptance",
-        "title": "边界测试与验收验证",
-        "goal_description": "使用 TestClient 编写并运行 pytest 测试，覆盖均分四舍五入保留 2 位小数、缺考 None 不计入均分、分页返回总数 total、按课程排名与按班级及格率等核心场景，输出客观验收结论与缺陷定位。（涉及核心代码文件 app/main.py）",
+        "node_id": "test_api_validation",
+        "title": "接口与边界测试验证",
+        "goal_description": "使用 pytest 与 FastAPI TestClient 编写并运行测试：验证均分四舍五入保留 2 位小数、缺考 None 不计入均分与及格率分母、按课程排名正确性、分页返回 total 总数、空数据与非法参数等边界场景，输出测试结果与缺陷定位。",
         "required_tags": [
           "testing",
-          "debug",
-          "edge-case"
+          "edge-case",
+          "debug"
         ],
         "aux_tags": [
           "python"
         ],
         "preferred_role": "TesterAgent",
         "depends_on": [
-          "node_impl_fastapi"
+          "code_main_app",
+          "code_stats_service",
+          "code_db_layer"
         ],
-        "extra_constraints": "测试需在断网沙箱中可运行；重点验证 None 缺考、四舍五入与分页 total。",
+        "extra_constraints": "测试文件放在 tests/ 目录；每个测试用例需独立初始化数据库；给出客观通过/失败结论。\n【精确接口契约】交付 app/main.py 暴露 app（FastAPI + SQLite，内存库须 StaticPool + check_same_thread=False 或临时文件 SQLite）。严格实现以下路径与契约：\n1. POST /students：JSON {\"name\": str, \"class_name\": str} -> 200/201，响应含整数 `id`。\n2. POST /courses：JSON {\"name\": str} -> 200/201，响应含整数 `id`。\n3. POST /scores：JSON {\"student_id\": int, \"course_id\": int, \"score\": float | None}（score=None 表示缺考；非 None 为 0~100 分数，超出 0~100 返回 422 或 400）-> 200/201。同一 (student_id, course_id) 重复录入时更新覆盖分数。\n4. GET /courses/{course_id}/ranking -> 200：返回 JSON 数组，每项含 `student_id` (int)、`name` (str)、`score` (float | None)，按 score 从高到低排序，缺考 score=None 排在最后。\n5. GET /classes/{class_name}/stats -> 200：返回 JSON 对象含 `avg_score`（float：该班所有非 None 成绩均分，round 2 位小数，无非空成绩为 0.0）与 `pass_rate`（float：非 None 成绩中 >=60 分者所占比例 0~1 之间，round 2 位小数）以及 `valid_count`（int 非 None 成绩条数）。注意缺考不计入均分与及格率分母。\n6. GET /scores：支持查询参数 `limit`（int，默认 20）与 `offset`（int，默认 0）-> 200 返回 {\"total\": int, \"items\": list}，total 为成绩记录总条数，items 为跳过 offset 后最多 limit 条的切片。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
@@ -193,9 +166,9 @@
         "hitl_reason": null
       },
       {
-        "node_id": "node_review_docs",
-        "title": "代码审查与工程文档汇总",
-        "goal_description": "审查 app/main.py 及统计实现中的硬编码密钥、SQL 注入、异常处理与接口一致性问题，撰写 README 说明启动方式、接口清单、分页与统计口径，并汇总测试结论。",
+        "node_id": "review_and_docs",
+        "title": "代码审查与工程文档",
+        "goal_description": "审查 app/main.py、app/db.py、app/services.py 的安全与规范问题（硬编码密钥、SQL 注入、异常处理），撰写 README.md 说明接口列表、请求响应示例、分页与统计口径（None 不计入均分、四舍五入 2 位小数）及运行测试方式。",
         "required_tags": [
           "review",
           "security",
@@ -206,9 +179,9 @@
         ],
         "preferred_role": "DocReviewerAgent",
         "depends_on": [
-          "node_test_acceptance"
+          "test_api_validation"
         ],
-        "extra_constraints": "文档需明确 app/main.py 暴露 app、SQLite 存储、None 缺考不计入均分、均分保留 2 位小数与分页 total 语义。",
+        "extra_constraints": "输出 README.md 与审查结论；如发现缺陷需在报告中明确列出修复建议。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,

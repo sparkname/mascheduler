@@ -1,0 +1,47 @@
+id: C02
+case_id: C02
+title: 秒杀抢购防超卖系统
+level: hard
+level_label: 复杂
+kind: module
+requirement: 模拟活动商品秒杀服务：库存预热、抢购接口原子扣减、防重复抢购（一人限购）、订单生成与售罄状态查询
+preferred_role_hints:
+- python
+- coding
+- algorithm
+expected_file: solution.py
+expected_signature: solution.py
+contract_prompt: '交付 solution.py，顶层定义类 SeckillService()（无参构造，内部使用 threading.Lock 或等价原子同步机制保证高并发不超卖）。方法：
+
+  - create_activity(product_name: str, stock: int, limit_per_user: int = 1) -> int：创建秒杀活动返回
+  activity_id（库存预热 stock 件，stock>=0，limit_per_user 表示同一用户最多购买件数）。
+
+  - seckill(user_id: str, activity_id: int, qty: int = 1) -> int：抢购下单，成功生成订单返回 order_id
+  (int)。以下任一不满足均抛 ValueError 且不改变库存与订单：活动不存在；qty<=0；剩余库存 < qty（售罄或库存不够）；该 user_id
+  在此活动已购件数 + qty > limit_per_user（一人限购，防重复抢购）。
+
+  - get_status(activity_id: int) -> dict：返回 {"stock": int, "sold": int, "remaining":
+  int, "sold_out": bool}，其中 stock 为初始总库存、sold 为已成交件数、remaining 为剩余可售库存、sold_out 为
+  remaining==0 的布尔值；活动不存在抛 ValueError。
+
+  高并发测试会并发发起远超库存的请求，成交总件数必须严格 <= stock 且库存绝不出现负数。'
+score_threshold: 0.85
+score_weights:
+  pytest: 0.5
+  acceptance: 0.3
+  static: 0.2
+success_rule: CaseScore >= 0.85 and PytestPassRate > 0
+test_focus: 密封 pytest（test_case.py）+ 非 pytest 验收点（checks.py）+ AST 静态规则
+acceptance_rules:
+- type: entry_file
+  path: solution.py
+  min_bytes: 200
+- type: regex
+  name: 并发锁或事务原子保护
+  pattern: \bLock\b|BEGIN IMMEDIATE|Semaphore
+  must: true
+- type: schema_tokens
+  tokens:
+  - create_activity
+  - seckill
+  - get_status

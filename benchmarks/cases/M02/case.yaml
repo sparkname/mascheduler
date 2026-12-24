@@ -1,0 +1,49 @@
+id: M02
+case_id: M02
+title: 商品订单与库存扣减
+level: medium
+level_label: 中等
+kind: module
+requirement: 实现商品、订单两张表的下单逻辑，下单原子扣减库存，支持取消订单回补库存与超卖防护
+preferred_role_hints:
+- python
+- database
+- coding
+expected_file: solution.py
+expected_signature: solution.py
+contract_prompt: '交付 solution.py，顶层定义类 OrderService(db_path: str = '':memory:'')（内部使用标准库
+  sqlite3，db_path='':memory:'' 时跨线程访问须 check_same_thread=False 并加 threading.Lock 保护事务）。方法签名与规则：
+
+  - create_product(name: str, price: float, stock: int) -> int：创建商品返回整数 product_id；price<0
+  或 stock<0 抛 ValueError。
+
+  - place_order(user_id: str, product_id: int, qty: int) -> int：校验 qty>0、商品存在且当前库存
+  >= qty，原子扣减库存并创建订单返回整数 order_id，订单小计金额 amount = round(price * qty, 2)，初始 status=''placed''；库存不足、商品不存在或
+  qty<=0 时抛 ValueError，且库存保持不变（不产生订单）。
+
+  - cancel_order(order_id: int) -> bool：订单存在且 status==''placed'' 时回补库存并将状态改为 ''cancelled''
+  返回 True；订单不存在或已取消返回 False 且不再回补。
+
+  - get_stock(product_id: int) -> int：返回当前库存；商品不存在抛 ValueError。
+
+  - get_order(order_id: int) -> dict：返回含 `order_id`/`id`、`amount`（float 小计）、`status`（''placed''
+  或 ''cancelled''）、`user_id` 的 dict，不存在抛 ValueError。
+
+  必须防超卖：高并发下成交订单总件数绝不超过初始库存。'
+score_threshold: 0.85
+score_weights:
+  pytest: 0.5
+  acceptance: 0.3
+  static: 0.2
+success_rule: CaseScore >= 0.85 and PytestPassRate > 0
+test_focus: 密封 pytest（test_case.py）+ 非 pytest 验收点（checks.py）+ AST 静态规则
+acceptance_rules:
+- type: entry_file
+  path: solution.py
+  min_bytes: 250
+- type: schema_tokens
+  name: 商品与订单表及字段定义
+  tokens:
+  - products
+  - orders
+  - stock

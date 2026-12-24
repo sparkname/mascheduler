@@ -1,0 +1,57 @@
+id: C05
+case_id: C05
+title: 在线商城下单支付退款闭环
+level: hard
+level_label: 复杂
+kind: module
+requirement: 模拟购物车结算、订单状态机（待支付/已支付/已发货/已完成/退款中/已退款）、第三方支付 Mock 回调幂等与退款库存回补
+preferred_role_hints:
+- python
+- coding
+- database
+expected_file: solution.py
+expected_signature: solution.py
+contract_prompt: '交付 solution.py，顶层定义类 MallService()（无参构造）。订单状态字符串固定为：''PENDING_PAYMENT''（待支付）、''PAID''（已支付）、''SHIPPED''（已发货）、''COMPLETED''（已完成）、''REFUNDED''（已退款）（退款中内部可经过
+  ''REFUNDING'' 但最终同步返回 REFUNDED）。方法：
+
+  - add_product(product_id: str, stock: int, price: float) -> None：上架商品。
+
+  - get_stock(product_id: str) -> int：查询当前可售库存。
+
+  - checkout(user_id: str, cart_items: list[dict]) -> str：cart_items 元素形如 {"product_id":
+  str, "qty": int}。校验所有商品存在、库存充足、qty>0 后原子扣减库存并创建状态为 ''PENDING_PAYMENT'' 的订单（任一商品库存不足则整单不成交、库存不变并抛
+  ValueError），返回非空字符串 order_id。
+
+  - get_order(order_id: str) -> dict：返回含 `order_id`, `status`, `total_amount` (float)
+  的 dict；不存在抛 ValueError。
+
+  - pay_callback(order_id: str, idempotency_key: str, success: bool = True) -> dict：第三方支付
+  Mock 回调，要求幂等。当 success=True 且订单当前为 ''PENDING_PAYMENT''：首次处理将状态改为 ''PAID''，返回 {"processed":
+  True, "status": "PAID"}。对已是 ''PAID''/''SHIPPED''/''REFUNDED'' 等非待支付订单再次回调支付成功（无论
+  idempotency_key 是否相同）：不重复变更状态，返回 {"processed": False, "status": <当前状态>}。订单不存在抛 ValueError。
+
+  - ship_order(order_id: str) -> None：仅 ''PAID'' 可发货转为 ''SHIPPED''，其余状态抛 ValueError。
+
+  - complete_order(order_id: str) -> None：仅 ''SHIPPED'' 可完成转为 ''COMPLETED''，其余状态抛
+  ValueError。
+
+  - refund(order_id: str) -> dict：申请并同步完成退款——仅 ''PAID'' 状态允许直接退款：状态变为 ''REFUNDED''
+  并全额回补该订单所有商品库存，返回 {"status": "REFUNDED", "refund_amount": <订单金额 float>}。对已发货 ''SHIPPED''、''COMPLETED''、未支付
+  ''PENDING_PAYMENT'' 或已退款 ''REFUNDED'' 订单申请退款一律抛 ValueError（已发货禁止直接退款、防重复退款）。'
+score_threshold: 0.85
+score_weights:
+  pytest: 0.5
+  acceptance: 0.3
+  static: 0.2
+success_rule: CaseScore >= 0.85 and PytestPassRate > 0
+test_focus: 密封 pytest（test_case.py）+ 非 pytest 验收点（checks.py）+ AST 静态规则
+acceptance_rules:
+- type: entry_file
+  path: solution.py
+  min_bytes: 300
+- type: schema_tokens
+  tokens:
+  - checkout
+  - pay_callback
+  - refund
+  - REFUNDED

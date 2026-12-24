@@ -1,0 +1,49 @@
+id: C10
+case_id: C10
+title: 订单—库存—通知 Saga 协同
+level: hard
+level_label: 复杂
+kind: module
+requirement: 模拟微服务下订单创建、库存预占、积分扣减三步 Saga 流程，任一步失败触发已执行步骤的逆向补偿（释放库存/退回积分）
+preferred_role_hints:
+- python
+- coding
+- architecture
+expected_file: solution.py
+expected_signature: solution.py
+contract_prompt: "交付 solution.py，顶层定义类 SagaCoordinator(order_client=None, inventory_client=None,\
+  \ points_client=None)。支持通过构造函数注入三个客户端对象（若不传则内部提供简单的内存默认实现）。客户端方法协议如下（测试会注入自己的 Python\
+  \ 记录型客户端对象验证调用顺序与参数）：\n1) order_client: `create_order(order_id: str, user_id: str,\
+  \ amount: float) -> None`、`cancel_order(order_id: str) -> None`\n2) inventory_client:\
+  \ `reserve(order_id: str, sku: str, qty: int) -> None`（库存不足抛 ValueError）、`release(order_id:\
+  \ str, sku: str, qty: int) -> None`\n3) points_client: `deduct(user_id: str, points:\
+  \ int, order_id: str) -> None`（积分异常时抛 RuntimeError 或 ValueError）、`refund(user_id:\
+  \ str, points: int, order_id: str) -> None`\n\n主方法 `execute_order(order_req: dict)\
+  \ -> dict`：order_req 含键 `order_id` (str)、`user_id` (str)、`sku` (str)、`qty` (int)、`amount`\
+  \ (float)、`points` (int)。严格按顺序执行三步正向调用：① `order_client.create_order(order_id, user_id,\
+  \ amount)` → ② `inventory_client.reserve(order_id, sku, qty)` → ③ `points_client.deduct(user_id,\
+  \ points, order_id)`。\n- 全部成功：返回 `{\"order_id\": order_id, \"status\": \"COMPLETED\"\
+  }`，不记录补偿日志。\n- 任一步抛异常（Exception 子类）时，按**逆序**对已执行成功的步骤做补偿（只补偿已成功执行的步骤，未成功执行的步骤不调用其补偿动作！）：\n\
+  \  * 若第 3 步积分扣减失败（前 2 步已成功）：先调用 `inventory_client.release(order_id, sku, qty)` 释放预占库存，再调用\
+  \ `order_client.cancel_order(order_id)` 取消订单；\n  * 若第 2 步库存预占失败（仅第 1 步成功）：只调用 `order_client.cancel_order(order_id)`（库存未预占成功，不调\
+  \ release）；\n  * 若第 1 步订单创建失败：不做任何补偿调用。\n  每执行一个补偿动作都往补偿日志里追加一条 dict（字段 `order_id`、固定动作名\
+  \ `action`、`timestamp`），其中 `action` 取值固定为：`'cancel_order'`（取消订单补偿）、`'release_stock'`（释放库存补偿）、`'refund_points'`（退积分补偿，若实现了积分逆序补偿可使用）。补偿完成后\
+  \ `execute_order` 返回 `{\"order_id\": order_id, \"status\": \"COMPENSATED\", \"error\"\
+  : <错误摘要字符串>}`（不要向上抛异常导致主流程崩溃）。\n- `query_compensation_logs(self) -> list[dict]`：返回全部已发生的补偿日志列表（按发生顺序，含上述\
+  \ `action` 与 `order_id`）。"
+score_threshold: 0.85
+score_weights:
+  pytest: 0.5
+  acceptance: 0.3
+  static: 0.2
+success_rule: CaseScore >= 0.85 and PytestPassRate > 0
+test_focus: 密封 pytest（test_case.py）+ 非 pytest 验收点（checks.py）+ AST 静态规则
+acceptance_rules:
+- type: entry_file
+  path: solution.py
+  min_bytes: 350
+- type: schema_tokens
+  tokens:
+  - SagaCoordinator
+  - execute_order
+  - query_compensation_logs

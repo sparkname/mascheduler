@@ -1,17 +1,17 @@
 {
   "case_id": "M07",
-  "frozen_at": "2026-12-24T13:39:59.995827+08:00",
+  "frozen_at": "2026-12-24T14:45:04.733255+08:00",
   "model": "deepseek-ai/DeepSeek-V4.1-Flash",
   "source": "Planner",
   "planner_attempts": 1,
-  "node_count": 5,
+  "node_count": 6,
   "dag": {
     "root_goal": "实现会议室预约冲突检测模块 solution.py（MeetingRoomService 类），提供 add_room(room_id)、book(room_id, user_id, start_ts, end_ts)->booking_id（拒绝同会议室时间段重叠，边界相接不算冲突）、cancel(booking_id)、free_slots(room_id, day_start_ts, day_end_ts)->list[tuple[int,int]] 全天空闲时段查询。",
     "nodes": [
       {
-        "node_id": "node_plan_scope",
-        "title": "需求边界与验收要点拆解",
-        "goal_description": "梳理 MeetingRoomService 的四个公开方法语义与边界规则：add_room 幂等/重复处理、book 返回 booking_id 且拒绝同会议室时间段真重叠、边界相接不算冲突、cancel 释放占用、free_slots 返回 day 区间内全天空闲时段列表；明确异常与非法输入（未知 room_id、start_ts>=end_ts、未知 booking_id）的处理约定，输出一份自包含的规格说明供后续设计与编码引用。",
+        "node_id": "node_requirements_plan",
+        "title": "需求分析与任务拆解",
+        "goal_description": "梳理 MeetingRoomService 的四个方法语义与边界规则：add_room(room_id) 幂等/重复处理、book(room_id,user_id,start_ts,end_ts)->booking_id 的重叠判定（半开区间 [start,end)，边界相接不算冲突）、cancel(booking_id) 释放时段、free_slots(room_id,day_start_ts,day_end_ts)->list[tuple[int,int]] 全天空闲时段计算；明确异常类型与返回值约定，输出任务拆解与验收要点清单。",
         "required_tags": [
           "planning",
           "decomposition"
@@ -21,7 +21,7 @@
         ],
         "preferred_role": "PlannerAgent",
         "depends_on": [],
-        "extra_constraints": "规格需明确半开区间 [start_ts, end_ts) 语义，边界相接（end_ts == 另一 start_ts）判定为不冲突。",
+        "extra_constraints": "明确半开区间语义与非法输入（start_ts>=end_ts、未知 room_id、未知 booking_id）的处理策略",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
@@ -37,21 +37,21 @@
         "hitl_reason": null
       },
       {
-        "node_id": "node_design_api",
-        "title": "类接口与数据结构设计",
-        "goal_description": "基于规格说明设计 MeetingRoomService 的类结构、内部数据结构（房间到预约列表的映射、booking_id 到预约记录的索引、booking_id 生成策略）与各方法签名、返回值类型、异常类型；输出接口文档与模块边界说明，确保所有核心类与函数定义在 solution.py 顶层可直接 import。",
+        "node_id": "node_design",
+        "title": "接口与数据结构设计",
+        "goal_description": "设计 MeetingRoomService 的类结构、内部数据结构（房间->预约列表、booking_id->预约映射、booking_id 生成策略）与四个方法的精确签名、返回类型、异常约定；给出 free_slots 的区间合并算法说明与复杂度分析，输出接口文档与模块边界说明。",
         "required_tags": [
           "architecture",
           "api"
         ],
         "aux_tags": [
-          "database"
+          "algorithm"
         ],
         "preferred_role": "DesignerAgent",
         "depends_on": [
-          "node_plan_scope"
+          "node_requirements_plan"
         ],
-        "extra_constraints": "方法签名固定为 add_room(room_id)、book(room_id, user_id, start_ts, end_ts)->booking_id、cancel(booking_id)、free_slots(room_id, day_start_ts, day_end_ts)->list[tuple[int,int]]；兼容 Python 3.11。",
+        "extra_constraints": "所有类与函数定义在 solution.py 顶层，支持 from solution import MeetingRoomService；时间戳为 int\n【精确接口契约】交付 solution.py，顶层定义类 MeetingRoomService()（无参构造）。方法签名：\n- add_room(room_id: str) -> None：注册会议室（重复添加幂等不报错）。\n- book(room_id: str, user_id: str, start_ts: float, end_ts: float) -> int：成功返回整数 booking_id。规则：start_ts 必须严格小于 end_ts 否则抛 ValueError；room_id 未注册抛 ValueError；与同一会议室已有未取消预约采用半开区间 [start_ts, end_ts) 判定重叠（即前一场 end_ts 等于后一场 start_ts 边界相接不算冲突），重叠时抛 ValueError 且不写入；不同会议室之间互不影响，跨天时段正常支持。\n- cancel(booking_id: int) -> bool：取消已存在且未取消的预约返回 True，不存在或已取消返回 False。\n- free_slots(room_id: str, day_start_ts: float, day_end_ts: float) -> list[tuple[int, int]]：返回该会议室在 [day_start_ts, day_end_ts] 内扣除所有有效预约后的空闲时段列表，按起始时间升序返回非空整数元组列表 [(s1,e1),(s2,e2),...]（各空闲段互不重叠且与预约段无缝衔接）；room_id 不存在抛 ValueError。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
@@ -67,9 +67,9 @@
         "hitl_reason": null
       },
       {
-        "node_id": "node_code_core",
-        "title": "MeetingRoomService 核心实现",
-        "goal_description": "在 solution.py 顶层实现 MeetingRoomService 类：add_room 注册会议室、book 校验房间存在与时间合法性并按半开区间判定重叠（边界相接不算冲突）后生成 booking_id 并记录、cancel 按 booking_id 释放占用、free_slots 计算 day 区间内未被占用的空闲时段并合并相邻空闲段。",
+        "node_id": "node_core_impl",
+        "title": "核心预约与冲突检测实现",
+        "goal_description": "在 solution.py 中实现 MeetingRoomService 的 add_room、book、cancel：维护房间与预约数据结构，book 时按半开区间 [start_ts, end_ts) 判定重叠，边界相接（end_ts == 已有 start_ts 或 start_ts == 已有 end_ts）不算冲突，真重叠抛出异常拒绝；cancel 后释放时段使该时段可重新预约；输出完整 solution.py。",
         "required_tags": [
           "python",
           "coding",
@@ -80,9 +80,9 @@
         ],
         "preferred_role": "CoderAgent",
         "depends_on": [
-          "node_design_api"
+          "node_design"
         ],
-        "extra_constraints": "所有核心类与函数定义在 solution.py 顶层；不得硬编码测试数据；冲突判定使用半开区间逻辑。",
+        "extra_constraints": "仅修改 solution.py 入口文件；不引入第三方依赖；异常类型与设计文档一致\n【精确接口契约】交付 solution.py，顶层定义类 MeetingRoomService()（无参构造）。方法签名：\n- add_room(room_id: str) -> None：注册会议室（重复添加幂等不报错）。\n- book(room_id: str, user_id: str, start_ts: float, end_ts: float) -> int：成功返回整数 booking_id。规则：start_ts 必须严格小于 end_ts 否则抛 ValueError；room_id 未注册抛 ValueError；与同一会议室已有未取消预约采用半开区间 [start_ts, end_ts) 判定重叠（即前一场 end_ts 等于后一场 start_ts 边界相接不算冲突），重叠时抛 ValueError 且不写入；不同会议室之间互不影响，跨天时段正常支持。\n- cancel(booking_id: int) -> bool：取消已存在且未取消的预约返回 True，不存在或已取消返回 False。\n- free_slots(room_id: str, day_start_ts: float, day_end_ts: float) -> list[tuple[int, int]]：返回该会议室在 [day_start_ts, day_end_ts] 内扣除所有有效预约后的空闲时段列表，按起始时间升序返回非空整数元组列表 [(s1,e1),(s2,e2),...]（各空闲段互不重叠且与预约段无缝衔接）；room_id 不存在抛 ValueError。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
@@ -98,22 +98,54 @@
         "hitl_reason": null
       },
       {
-        "node_id": "node_test_verify",
-        "title": "边界单元测试与验收验证",
-        "goal_description": "编写并运行 pytest 单元测试覆盖：边界相接不算冲突、真重叠被拒绝、取消后同一时段可重新预约成功、free_slots 在无预约/部分占用/全天占满/跨天边界等场景下的输出正确性，以及未知 room_id 与未知 booking_id 的异常行为；给出客观验收结论与缺陷定位。（涉及核心代码文件 solution.py）",
+        "node_id": "node_free_slots_impl",
+        "title": "空闲时段查询实现",
+        "goal_description": "在 node_core_impl 产出的 solution.py 基础上完善 free_slots(room_id, day_start_ts, day_end_ts)->list[tuple[int,int]]：将房间内与查询窗口相交的预约按时间排序并合并，计算窗口内未被占用的空闲区间，返回按起始时间升序的 (start,end) 元组列表；无预约时返回 [(day_start_ts, day_end_ts)]；输出完整 solution.py。",
         "required_tags": [
-          "testing",
-          "edge-case",
-          "debug"
+          "python",
+          "coding",
+          "algorithm"
         ],
         "aux_tags": [
-          "python"
+          "edge-case"
+        ],
+        "preferred_role": "CoderAgent",
+        "depends_on": [
+          "node_core_impl"
+        ],
+        "extra_constraints": "串行修改同一入口文件 solution.py，必须在上游完整代码基础上输出完整文件；处理跨窗口预约裁剪与相邻空闲区间合并\n【精确接口契约】交付 solution.py，顶层定义类 MeetingRoomService()（无参构造）。方法签名：\n- add_room(room_id: str) -> None：注册会议室（重复添加幂等不报错）。\n- book(room_id: str, user_id: str, start_ts: float, end_ts: float) -> int：成功返回整数 booking_id。规则：start_ts 必须严格小于 end_ts 否则抛 ValueError；room_id 未注册抛 ValueError；与同一会议室已有未取消预约采用半开区间 [start_ts, end_ts) 判定重叠（即前一场 end_ts 等于后一场 start_ts 边界相接不算冲突），重叠时抛 ValueError 且不写入；不同会议室之间互不影响，跨天时段正常支持。\n- cancel(booking_id: int) -> bool：取消已存在且未取消的预约返回 True，不存在或已取消返回 False。\n- free_slots(room_id: str, day_start_ts: float, day_end_ts: float) -> list[tuple[int, int]]：返回该会议室在 [day_start_ts, day_end_ts] 内扣除所有有效预约后的空闲时段列表，按起始时间升序返回非空整数元组列表 [(s1,e1),(s2,e2),...]（各空闲段互不重叠且与预约段无缝衔接）；room_id 不存在抛 ValueError。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "node_unit_tests",
+        "title": "边界单元测试编写与运行",
+        "goal_description": "编写 pytest 测试覆盖：边界相接不算冲突（前后相接均可预约）、真重叠拒绝、取消后重约成功、free_slots 在无预约/部分占用/多段占用/跨窗口预约下的结果、非法输入与未知 room_id/booking_id 处理；在沙箱运行 pytest 并给出客观验收结论与缺陷定位。",
+        "required_tags": [
+          "testing",
+          "edge-case"
+        ],
+        "aux_tags": [
+          "python",
+          "debug"
         ],
         "preferred_role": "TesterAgent",
         "depends_on": [
-          "node_code_core"
+          "node_free_slots_impl",
+          "node_core_impl"
         ],
-        "extra_constraints": "测试需通过 from solution import MeetingRoomService 直接导入验证入口约定。",
+        "extra_constraints": "测试文件独立于 solution.py，通过 from solution import MeetingRoomService 导入；失败时给出可复现的最小用例\n【精确接口契约】交付 solution.py，顶层定义类 MeetingRoomService()（无参构造）。方法签名：\n- add_room(room_id: str) -> None：注册会议室（重复添加幂等不报错）。\n- book(room_id: str, user_id: str, start_ts: float, end_ts: float) -> int：成功返回整数 booking_id。规则：start_ts 必须严格小于 end_ts 否则抛 ValueError；room_id 未注册抛 ValueError；与同一会议室已有未取消预约采用半开区间 [start_ts, end_ts) 判定重叠（即前一场 end_ts 等于后一场 start_ts 边界相接不算冲突），重叠时抛 ValueError 且不写入；不同会议室之间互不影响，跨天时段正常支持。\n- cancel(booking_id: int) -> bool：取消已存在且未取消的预约返回 True，不存在或已取消返回 False。\n- free_slots(room_id: str, day_start_ts: float, day_end_ts: float) -> list[tuple[int, int]]：返回该会议室在 [day_start_ts, day_end_ts] 内扣除所有有效预约后的空闲时段列表，按起始时间升序返回非空整数元组列表 [(s1,e1),(s2,e2),...]（各空闲段互不重叠且与预约段无缝衔接）；room_id 不存在抛 ValueError。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
@@ -129,23 +161,22 @@
         "hitl_reason": null
       },
       {
-        "node_id": "node_review_doc",
-        "title": "代码审查与工程文档汇总",
-        "goal_description": "审查 solution.py 的代码质量与安全规范（无硬编码密钥、无注入风险、异常处理一致），核对接口约定与规格一致性，并撰写 README 说明模块用法、方法语义与边界规则。",
+        "node_id": "node_review_docs",
+        "title": "代码审查与工程文档",
+        "goal_description": "审查 solution.py 的代码质量与安全规范（无硬编码密钥、无注入风险、异常处理合理、复杂度可接受），核对接口签名与需求一致性，撰写 README 说明使用方法、边界语义与测试结论。",
         "required_tags": [
           "review",
-          "security",
           "markdown"
         ],
         "aux_tags": [
+          "security",
           "python"
         ],
         "preferred_role": "DocReviewerAgent",
         "depends_on": [
-          "node_code_core",
-          "node_test_verify"
+          "node_unit_tests"
         ],
-        "extra_constraints": "文档需明确半开区间与边界相接不冲突的语义说明。",
+        "extra_constraints": "输出审查结论与 README 文档，指出遗留风险",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,

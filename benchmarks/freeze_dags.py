@@ -40,7 +40,7 @@ async def main() -> None:
             if not args.force and load_frozen_dag_spec_dict(cid) is not None:
                 return (cid, len(load_frozen_dag_spec_dict(cid)["nodes"]), "cached")
             try:
-                dag_dict = await ensure_frozen_dag(cid, llm, settings)
+                dag_dict = await ensure_frozen_dag(cid, llm, settings, force=args.force)
                 roles = sorted({n.get("preferred_role") or "?" for n in dag_dict["nodes"]})
                 return (cid, len(dag_dict["nodes"]), f"frozen roles={roles}")
             except Exception as exc:

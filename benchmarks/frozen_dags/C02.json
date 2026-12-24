@@ -1,27 +1,27 @@
 {
   "case_id": "C02",
-  "frozen_at": "2026-12-24T13:40:05.202849+08:00",
+  "frozen_at": "2026-12-24T14:45:04.760209+08:00",
   "model": "deepseek-ai/DeepSeek-V4.1-Flash",
   "source": "Planner",
   "planner_attempts": 1,
-  "node_count": 4,
+  "node_count": 10,
   "dag": {
     "root_goal": "实现高并发秒杀防超卖核心模块 solution.py（SeckillService 类，线程安全锁保护库存）：库存预热 init_stock(activity_id, stock)、用户抢购 buy(activity_id, user_id)->bool（原子扣减、一人限购一次防重复抢购）、订单查询 get_orders(activity_id) 与售罄状态 is_sold_out(activity_id)。",
     "nodes": [
       {
-        "node_id": "design_seckill_api",
-        "title": "秒杀模块接口与并发模型设计",
-        "goal_description": "明确 SeckillService 的公开接口签名与语义：init_stock(activity_id, stock)、buy(activity_id, user_id)->bool、get_orders(activity_id)、is_sold_out(activity_id)；定义内部数据结构（活动库存、已购用户集合、订单列表）与线程安全策略（锁粒度、原子扣减顺序、重复抢购判定顺序），输出接口与并发模型说明文档。",
+        "node_id": "req_analysis",
+        "title": "需求分析与验收要点梳理",
+        "goal_description": "梳理秒杀防超卖核心需求，明确 SeckillService 的公开接口签名（init_stock、buy、get_orders、is_sold_out）、并发安全语义、一人一单约束、售罄行为与异常输入处理边界，输出需求与验收要点清单。",
         "required_tags": [
-          "architecture",
-          "api"
+          "planning",
+          "decomposition"
         ],
         "aux_tags": [
-          "planning"
+          "architecture"
         ],
-        "preferred_role": "DesignerAgent",
+        "preferred_role": "PlannerAgent",
         "depends_on": [],
-        "extra_constraints": "所有类与函数定义在 solution.py 顶层，支持 from solution import SeckillService；接口签名必须与需求完全一致，不得增删必填参数。",
+        "extra_constraints": "只做需求与验收要点梳理，不编写实现代码；明确线程安全与原子性要求。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
@@ -37,9 +37,69 @@
         "hitl_reason": null
       },
       {
-        "node_id": "implement_seckill_service",
-        "title": "实现 SeckillService 核心逻辑",
-        "goal_description": "在 solution.py 顶层实现 SeckillService 类：init_stock 预热库存并初始化活动状态；buy 在锁保护下完成一人限购校验与库存原子扣减，成功返回 True 并记录订单，失败返回 False；get_orders 返回该活动订单列表；is_sold_out 返回库存是否售罄。保证多线程并发下不超卖、无一人多单。",
+        "node_id": "api_design",
+        "title": "SeckillService 接口与并发模型设计",
+        "goal_description": "设计 SeckillService 类的接口契约与内部并发模型：定义 init_stock(activity_id, stock)、buy(activity_id, user_id)->bool、get_orders(activity_id)、is_sold_out(activity_id) 的参数、返回值与异常语义；明确锁粒度、库存与订单数据结构、一人一单去重结构及售罄判定规则，输出接口设计文档。",
+        "required_tags": [
+          "architecture",
+          "api"
+        ],
+        "aux_tags": [
+          "decomposition"
+        ],
+        "preferred_role": "DesignerAgent",
+        "depends_on": [
+          "req_analysis"
+        ],
+        "extra_constraints": "接口必须与用户需求完全一致；明确线程安全锁保护库存与订单写入的原子性；兼容 Python 3.11。\n【精确接口契约】交付 solution.py，顶层定义类 SeckillService()（无参构造，内部使用 threading.Lock 或等价原子同步机制保证高并发不超卖）。方法：\n- create_activity(product_name: str, stock: int, limit_per_user: int = 1) -> int：创建秒杀活动返回 activity_id（库存预热 stock 件，stock>=0，limit_per_user 表示同一用户最多购买件数）。\n- seckill(user_id: str, activity_id: int, qty: int = 1) -> int：抢购下单，成功生成订单返回 order_id (int)。以下任一不满足均抛 ValueError 且不改变库存与订单：活动不存在；qty<=0；剩余库存 < qty（售罄或库存不够）；该 user_id 在此活动已购件数 + qty > limit_per_user（一人限购，防重复抢购）。\n- get_status(activity_id: int) -> dict：返回 {\"stock\": int, \"sold\": int, \"remaining\": int, \"sold_out\": bool}，其中 stock 为初始总库存、sold 为已成交件数、remaining 为剩余可售库存、sold_out 为 remaining==0 的布尔值；活动不存在抛 ValueError。\n高并发测试会并发发起远超库存的请求，成交总件数必须严格 <= stock 且库存绝不出现负数。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "data_model_design",
+        "title": "库存与订单数据结构及边界规则设计",
+        "goal_description": "设计库存表、订单记录、用户已购集合的数据结构与状态转换规则，明确重复 init_stock、库存为 0、未知 activity_id、同一用户重复抢购、售罄后抢购等边界场景的预期行为，输出数据结构与边界规则说明。",
+        "required_tags": [
+          "database",
+          "architecture"
+        ],
+        "aux_tags": [
+          "edge-case"
+        ],
+        "preferred_role": "DesignerAgent",
+        "depends_on": [
+          "api_design"
+        ],
+        "extra_constraints": "数据结构需支持 O(1) 库存扣减与 O(1) 用户去重查询；明确 get_orders 返回格式与 is_sold_out 判定条件。\n【精确接口契约】交付 solution.py，顶层定义类 SeckillService()（无参构造，内部使用 threading.Lock 或等价原子同步机制保证高并发不超卖）。方法：\n- create_activity(product_name: str, stock: int, limit_per_user: int = 1) -> int：创建秒杀活动返回 activity_id（库存预热 stock 件，stock>=0，limit_per_user 表示同一用户最多购买件数）。\n- seckill(user_id: str, activity_id: int, qty: int = 1) -> int：抢购下单，成功生成订单返回 order_id (int)。以下任一不满足均抛 ValueError 且不改变库存与订单：活动不存在；qty<=0；剩余库存 < qty（售罄或库存不够）；该 user_id 在此活动已购件数 + qty > limit_per_user（一人限购，防重复抢购）。\n- get_status(activity_id: int) -> dict：返回 {\"stock\": int, \"sold\": int, \"remaining\": int, \"sold_out\": bool}，其中 stock 为初始总库存、sold 为已成交件数、remaining 为剩余可售库存、sold_out 为 remaining==0 的布尔值；活动不存在抛 ValueError。\n高并发测试会并发发起远超库存的请求，成交总件数必须严格 <= stock 且库存绝不出现负数。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "core_impl",
+        "title": "SeckillService 核心实现编码",
+        "goal_description": "在 solution.py 顶层实现 SeckillService 类，包含线程安全锁、库存预热 init_stock、原子扣减 buy、一人限购一次去重、订单查询 get_orders 与售罄判断 is_sold_out，输出完整可导入的 solution.py。",
         "required_tags": [
           "python",
           "coding"
@@ -49,9 +109,9 @@
         ],
         "preferred_role": "CoderAgent",
         "depends_on": [
-          "design_seckill_api"
+          "data_model_design"
         ],
-        "extra_constraints": "使用 threading.Lock 保护共享状态；不得使用全局可变状态导致跨实例污染；库存与已购用户集合的读写必须在同一临界区内完成；不依赖第三方库。",
+        "extra_constraints": "所有核心类与函数定义在 solution.py 顶层，支持 from solution import SeckillService；使用 threading.Lock 保护库存与订单状态；不得硬编码测试数据。\n【精确接口契约】交付 solution.py，顶层定义类 SeckillService()（无参构造，内部使用 threading.Lock 或等价原子同步机制保证高并发不超卖）。方法：\n- create_activity(product_name: str, stock: int, limit_per_user: int = 1) -> int：创建秒杀活动返回 activity_id（库存预热 stock 件，stock>=0，limit_per_user 表示同一用户最多购买件数）。\n- seckill(user_id: str, activity_id: int, qty: int = 1) -> int：抢购下单，成功生成订单返回 order_id (int)。以下任一不满足均抛 ValueError 且不改变库存与订单：活动不存在；qty<=0；剩余库存 < qty（售罄或库存不够）；该 user_id 在此活动已购件数 + qty > limit_per_user（一人限购，防重复抢购）。\n- get_status(activity_id: int) -> dict：返回 {\"stock\": int, \"sold\": int, \"remaining\": int, \"sold_out\": bool}，其中 stock 为初始总库存、sold 为已成交件数、remaining 为剩余可售库存、sold_out 为 remaining==0 的布尔值；活动不存在抛 ValueError。\n高并发测试会并发发起远超库存的请求，成交总件数必须严格 <= stock 且库存绝不出现负数。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
@@ -67,22 +127,86 @@
         "hitl_reason": null
       },
       {
-        "node_id": "test_seckill_concurrency",
-        "title": "并发与边界测试验证",
-        "goal_description": "编写并运行 pytest 测试，覆盖：多线程并发抢购成交数严格不超过库存、同一用户并发多次抢购仅成功一次、售罄后所有 buy 返回 False、get_orders 数量与成功次数一致、is_sold_out 状态正确、库存为 0 或未初始化活动的边界行为。给出客观验收结论与缺陷定位。（涉及核心代码文件 solution.py）",
+        "node_id": "concurrency_impl",
+        "title": "并发原子性与去重逻辑完善",
+        "goal_description": "在 core_impl 输出的 solution.py 基础上完善并发原子性与一人一单去重逻辑：确保 buy 在锁内完成库存检查、扣减与用户去重登记，售罄后所有 buy 返回 False，并保证 get_orders 与 is_sold_out 读取一致，输出完整 solution.py。",
+        "required_tags": [
+          "coding",
+          "algorithm"
+        ],
+        "aux_tags": [
+          "python",
+          "debug"
+        ],
+        "preferred_role": "CoderAgent",
+        "depends_on": [
+          "core_impl"
+        ],
+        "extra_constraints": "必须串行修改同一入口文件 solution.py，输出完整入口文件；不得引入外部依赖；保持公开接口签名不变。\n【精确接口契约】交付 solution.py，顶层定义类 SeckillService()（无参构造，内部使用 threading.Lock 或等价原子同步机制保证高并发不超卖）。方法：\n- create_activity(product_name: str, stock: int, limit_per_user: int = 1) -> int：创建秒杀活动返回 activity_id（库存预热 stock 件，stock>=0，limit_per_user 表示同一用户最多购买件数）。\n- seckill(user_id: str, activity_id: int, qty: int = 1) -> int：抢购下单，成功生成订单返回 order_id (int)。以下任一不满足均抛 ValueError 且不改变库存与订单：活动不存在；qty<=0；剩余库存 < qty（售罄或库存不够）；该 user_id 在此活动已购件数 + qty > limit_per_user（一人限购，防重复抢购）。\n- get_status(activity_id: int) -> dict：返回 {\"stock\": int, \"sold\": int, \"remaining\": int, \"sold_out\": bool}，其中 stock 为初始总库存、sold 为已成交件数、remaining 为剩余可售库存、sold_out 为 remaining==0 的布尔值；活动不存在抛 ValueError。\n高并发测试会并发发起远超库存的请求，成交总件数必须严格 <= stock 且库存绝不出现负数。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "edge_case_impl",
+        "title": "边界与异常输入处理完善",
+        "goal_description": "在 concurrency_impl 输出的 solution.py 基础上完善边界与异常输入处理：库存为 0 或负数、重复 init_stock、未知 activity_id 查询、同一用户重复抢购、售罄后抢购等场景的稳定行为，输出完整 solution.py。",
+        "required_tags": [
+          "coding",
+          "edge-case"
+        ],
+        "aux_tags": [
+          "python",
+          "debug"
+        ],
+        "preferred_role": "CoderAgent",
+        "depends_on": [
+          "concurrency_impl"
+        ],
+        "extra_constraints": "必须串行修改同一入口文件 solution.py，输出完整入口文件；边界行为需与设计文档一致；不得改变公开接口签名。\n【精确接口契约】交付 solution.py，顶层定义类 SeckillService()（无参构造，内部使用 threading.Lock 或等价原子同步机制保证高并发不超卖）。方法：\n- create_activity(product_name: str, stock: int, limit_per_user: int = 1) -> int：创建秒杀活动返回 activity_id（库存预热 stock 件，stock>=0，limit_per_user 表示同一用户最多购买件数）。\n- seckill(user_id: str, activity_id: int, qty: int = 1) -> int：抢购下单，成功生成订单返回 order_id (int)。以下任一不满足均抛 ValueError 且不改变库存与订单：活动不存在；qty<=0；剩余库存 < qty（售罄或库存不够）；该 user_id 在此活动已购件数 + qty > limit_per_user（一人限购，防重复抢购）。\n- get_status(activity_id: int) -> dict：返回 {\"stock\": int, \"sold\": int, \"remaining\": int, \"sold_out\": bool}，其中 stock 为初始总库存、sold 为已成交件数、remaining 为剩余可售库存、sold_out 为 remaining==0 的布尔值；活动不存在抛 ValueError。\n高并发测试会并发发起远超库存的请求，成交总件数必须严格 <= stock 且库存绝不出现负数。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "unit_tests",
+        "title": "单元测试与边界用例编写",
+        "goal_description": "编写覆盖 SeckillService 的 pytest 单元测试，覆盖库存预热、正常抢购、一人一单去重、售罄后全 False、订单查询、is_sold_out 以及异常输入边界，输出测试文件并在沙箱运行 pytest。",
         "required_tags": [
           "testing",
           "edge-case"
         ],
         "aux_tags": [
-          "debug",
-          "python"
+          "python",
+          "debug"
         ],
         "preferred_role": "TesterAgent",
         "depends_on": [
-          "implement_seckill_service"
+          "edge_case_impl",
+          "core_impl",
+          "concurrency_impl"
         ],
-        "extra_constraints": "测试文件独立于 solution.py，通过 from solution import SeckillService 导入；并发测试使用 threading 与 Barrier 制造真实竞争。",
+        "extra_constraints": "测试需直接 from solution import SeckillService；给出客观通过/失败结论与缺陷定位。\n【精确接口契约】交付 solution.py，顶层定义类 SeckillService()（无参构造，内部使用 threading.Lock 或等价原子同步机制保证高并发不超卖）。方法：\n- create_activity(product_name: str, stock: int, limit_per_user: int = 1) -> int：创建秒杀活动返回 activity_id（库存预热 stock 件，stock>=0，limit_per_user 表示同一用户最多购买件数）。\n- seckill(user_id: str, activity_id: int, qty: int = 1) -> int：抢购下单，成功生成订单返回 order_id (int)。以下任一不满足均抛 ValueError 且不改变库存与订单：活动不存在；qty<=0；剩余库存 < qty（售罄或库存不够）；该 user_id 在此活动已购件数 + qty > limit_per_user（一人限购，防重复抢购）。\n- get_status(activity_id: int) -> dict：返回 {\"stock\": int, \"sold\": int, \"remaining\": int, \"sold_out\": bool}，其中 stock 为初始总库存、sold 为已成交件数、remaining 为剩余可售库存、sold_out 为 remaining==0 的布尔值；活动不存在抛 ValueError。\n高并发测试会并发发起远超库存的请求，成交总件数必须严格 <= stock 且库存绝不出现负数。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
@@ -98,22 +222,85 @@
         "hitl_reason": null
       },
       {
-        "node_id": "review_and_document",
-        "title": "代码审查与工程文档",
-        "goal_description": "审查 solution.py 的线程安全实现与边界处理，检查是否存在竞态、死锁、硬编码等规范问题；撰写 README 说明模块接口、并发设计要点与测试结论。",
+        "node_id": "concurrency_tests",
+        "title": "多线程并发抢购压力测试",
+        "goal_description": "编写并运行多线程并发抢购测试：多线程同时调用 buy 验证成交总数严格不超过库存、无一人多单、售罄后所有 buy 返回 False，输出并发测试结果与缺陷定位。",
         "required_tags": [
-          "review",
-          "markdown"
+          "testing",
+          "debug"
         ],
         "aux_tags": [
+          "python",
+          "edge-case"
+        ],
+        "preferred_role": "TesterAgent",
+        "depends_on": [
+          "unit_tests",
+          "core_impl",
+          "concurrency_impl",
+          "edge_case_impl"
+        ],
+        "extra_constraints": "使用 threading 构造并发场景；测试需可重复运行并给出客观验收结论。\n【精确接口契约】交付 solution.py，顶层定义类 SeckillService()（无参构造，内部使用 threading.Lock 或等价原子同步机制保证高并发不超卖）。方法：\n- create_activity(product_name: str, stock: int, limit_per_user: int = 1) -> int：创建秒杀活动返回 activity_id（库存预热 stock 件，stock>=0，limit_per_user 表示同一用户最多购买件数）。\n- seckill(user_id: str, activity_id: int, qty: int = 1) -> int：抢购下单，成功生成订单返回 order_id (int)。以下任一不满足均抛 ValueError 且不改变库存与订单：活动不存在；qty<=0；剩余库存 < qty（售罄或库存不够）；该 user_id 在此活动已购件数 + qty > limit_per_user（一人限购，防重复抢购）。\n- get_status(activity_id: int) -> dict：返回 {\"stock\": int, \"sold\": int, \"remaining\": int, \"sold_out\": bool}，其中 stock 为初始总库存、sold 为已成交件数、remaining 为剩余可售库存、sold_out 为 remaining==0 的布尔值；活动不存在抛 ValueError。\n高并发测试会并发发起远超库存的请求，成交总件数必须严格 <= stock 且库存绝不出现负数。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "security_review",
+        "title": "代码安全与规范审查",
+        "goal_description": "审查 solution.py 的线程安全实现、锁使用正确性、是否存在竞态条件、硬编码数据或注入风险，输出审查意见与整改建议。",
+        "required_tags": [
+          "review",
           "security"
+        ],
+        "aux_tags": [
+          "python"
         ],
         "preferred_role": "DocReviewerAgent",
         "depends_on": [
-          "implement_seckill_service",
-          "test_seckill_concurrency"
+          "concurrency_tests"
         ],
-        "extra_constraints": "审查结论需明确指出锁保护范围是否覆盖库存扣减与限购校验的原子性。",
+        "extra_constraints": "重点检查锁覆盖范围与原子性，确认无硬编码密钥或测试数据。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "final_docs",
+        "title": "工程文档与验收报告汇总",
+        "goal_description": "汇总接口说明、并发模型、测试结果与审查结论，撰写工程 README 与验收报告，说明 SeckillService 使用方法与并发安全保证。",
+        "required_tags": [
+          "markdown",
+          "review"
+        ],
+        "aux_tags": [
+          "python"
+        ],
+        "preferred_role": "DocReviewerAgent",
+        "depends_on": [
+          "security_review"
+        ],
+        "extra_constraints": "文档需包含接口签名、使用示例、并发安全说明与测试验收结论。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,

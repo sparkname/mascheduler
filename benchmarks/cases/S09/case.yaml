@@ -1,0 +1,44 @@
+id: S09
+case_id: S09
+title: 任务优先级调度队列
+level: easy
+level_label: 简单
+kind: module
+requirement: 实现支持优先级抢占、同优先级 FIFO 和延迟到期执行的任务队列类
+preferred_role_hints:
+- python
+- coding
+- algorithm
+expected_file: solution.py
+expected_signature: solution.py
+contract_prompt: '交付 solution.py，顶层定义类 PriorityTaskQueue()（可无参构造）。方法签名：
+
+  - push(self, task_id: str, priority: float, payload=None, delay_seconds: float =
+  0.0, now: float | None = None) -> None：now 为基准时间（None 用 time.time()），任务在时刻 ready_ts
+  = now + delay_seconds 到期；
+
+  - pop(self, now: float | None = None)：返回已到期任务中最高优先级的一个 (task_id, payload) 元组并从队列移除，无到期任务返回
+  None；
+
+  - peek_ready(self, now: float | None = None)：返回将被 pop 的同一元组但不移除，无到期任务返回 None；
+
+  - __len__(self) -> int：返回队列中所有剩余任务数（含尚未到期的延迟任务）。
+
+  排序规则：priority 数值越大优先级越高；相同 priority 严格按 push 先后顺序（FIFO）出队；尚未到期（ready_ts > now）的高优先级任务不得阻塞已到期低优先级任务；ready_ts
+  == now 时视为已到期可出队。'
+score_threshold: 0.85
+score_weights:
+  pytest: 0.5
+  acceptance: 0.3
+  static: 0.2
+success_rule: CaseScore >= 0.85 and PytestPassRate > 0
+test_focus: 密封 pytest（test_case.py）+ 非 pytest 验收点（checks.py）+ AST 静态规则
+acceptance_rules:
+- type: entry_file
+  path: solution.py
+  min_bytes: 120
+- type: schema_tokens
+  tokens:
+  - push
+  - pop
+  - peek_ready

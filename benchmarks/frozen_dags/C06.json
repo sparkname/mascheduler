@@ -1,27 +1,28 @@
 {
   "case_id": "C06",
-  "frozen_at": "2026-12-24T13:40:07.968449+08:00",
+  "frozen_at": "2026-12-24T14:45:04.778293+08:00",
   "model": "deepseek-ai/DeepSeek-V4.1-Flash",
   "source": "Planner",
   "planner_attempts": 1,
-  "node_count": 7,
+  "node_count": 10,
   "dag": {
     "root_goal": "设计多租户 RBAC 权限 FastAPI 系统（app/main.py 暴露 app，SQLite 四表 tenants/users/roles/permissions 及关联表），实现请求头 X-Tenant-ID 数据行级租户隔离与角色权限校验依赖/装饰器，跨租户访问返回 404 或无权限返回 403，提供用户/角色/资源 CRUD 接口。",
     "nodes": [
       {
-        "node_id": "plan_requirements",
-        "title": "需求拆解与模块边界规划",
-        "goal_description": "将多租户 RBAC FastAPI 需求拆解为模块边界与验收要点：明确 app/main.py 暴露 app、SQLite 四表及关联表、X-Tenant-ID 行级隔离、403/404 语义、用户/角色/资源 CRUD 范围，输出任务清单与接口约定摘要。",
+        "node_id": "req_analysis",
+        "title": "需求分析与模块边界规划",
+        "goal_description": "梳理多租户 RBAC 需求：明确 tenants/users/roles/permissions 四表及 user_roles、role_permissions 关联表的数据模型边界；定义 X-Tenant-ID 请求头解析、租户上下文注入、行级隔离规则（跨租户访问返回 404）、权限校验依赖与装饰器语义（无权限返回 403）；列出用户/角色/资源 CRUD 接口清单与模块文件划分（app/main.py、app/database.py、app/security.py、app/routers/*.py）。输出结构化需求与模块边界说明。",
         "required_tags": [
           "planning",
-          "decomposition"
+          "decomposition",
+          "architecture"
         ],
         "aux_tags": [
-          "architecture"
+          "api"
         ],
         "preferred_role": "PlannerAgent",
         "depends_on": [],
-        "extra_constraints": "产物入口固定为 app/main.py，数据库使用 SQLite 内存或临时文件，沙箱断网无外部 MySQL。",
+        "extra_constraints": "不写实现代码，仅输出需求清单、模块边界与接口清单，供后续设计与编码节点引用。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
@@ -37,12 +38,12 @@
         "hitl_reason": null
       },
       {
-        "node_id": "design_schema_api",
-        "title": "数据库表结构与 REST API 设计",
-        "goal_description": "设计 SQLite 表结构 DDL（tenants、users、roles、permissions 及 user_roles、role_permissions 关联表，含 tenant_id 隔离字段与唯一约束），并定义用户/角色/资源 CRUD 接口路径、方法、请求响应字段、X-Tenant-ID 请求头约定及 403/404 错误响应格式。",
+        "node_id": "api_db_design",
+        "title": "接口契约与数据库表结构设计",
+        "goal_description": "基于需求分析输出：1) SQLite DDL，包含 tenants(id,name,created_at)、users(id,tenant_id,username,password_hash,email,created_at)、roles(id,tenant_id,name,created_at)、permissions(id,code,name)、user_roles(user_id,role_id)、role_permissions(role_id,permission_id)，所有业务表带 tenant_id 并建立索引；2) REST API 契约文档：路径、方法、请求体字段、响应字段、状态码（跨租户 404、无权限 403、未认证 401、冲突 409）；3) 鉴权依赖与装饰器签名约定（get_current_tenant、get_current_user、require_permission(code)）；4) 模块文件边界说明。",
         "required_tags": [
-          "database",
           "api",
+          "database",
           "architecture"
         ],
         "aux_tags": [
@@ -50,9 +51,9 @@
         ],
         "preferred_role": "DesignerAgent",
         "depends_on": [
-          "plan_requirements"
+          "req_analysis"
         ],
-        "extra_constraints": "所有业务表必须包含 tenant_id 字段以支持行级租户隔离；跨租户资源访问统一返回 404，权限不足返回 403。",
+        "extra_constraints": "字段统一 snake_case；密码使用哈希存储；所有查询必须带 tenant_id 过滤条件；兼容 Python 3.11 与 SQLite 内存/临时文件。\n【精确接口契约】交付 app/main.py 暴露 app（FastAPI + SQLite，内存库须 StaticPool + check_same_thread=False 或临时文件 SQLite）。数据库中创建名为 tenants、users、roles、permissions 的四张表（可用 SQLAlchemy 或原生 SQL DDL 建表）。通过请求头 `X-Tenant-ID` 传递租户标识（字符串，如 'tenantA'、'tenantB'），通过请求头 `X-User-Role` 传递角色（'admin' 或 'viewer' 等）。严格实现：\n1. POST /resources：请求头 X-Tenant-ID（缺失时返回 400 或 422）；JSON {\"name\": str, \"content\": str = \"\"}；角色权限校验：X-User-Role 为 'viewer' 时返回 HTTP 403（viewer 无创建权限），'admin' 可创建；成功 200/201 返回 JSON 含整数 `id`, `name`, `tenant_id`（等于请求头 X-Tenant-ID）。\n2. GET /resources：请求头 X-Tenant-ID -> 200 返回**仅属于该租户**的资源列表（JSON 数组）。\n3. GET /resources/{resource_id}：请求头 X-Tenant-ID -> 本租户资源存在返回 200（含 id, name, content, tenant_id）；**跨租户访问其他租户的资源必须返回 HTTP 404**（不泄露其他租户数据存在性）；不存在也返回 404。\n4. PUT /resources/{resource_id}：请求头 X-Tenant-ID，JSON {\"name\": str} -> 仅当资源属于该租户时更新成功返回 200；跨租户修改返回 404 或 403 且**目标资源数据绝不被篡改**。\n5. POST /admin/users：接口级权限控制——仅 X-User-Role == 'admin' 可调用（返回 200/201，JSON 传 {\"username\": str}）；X-User-Role 为 'viewer' 或其他非 admin 值（含缺失）一律返回 HTTP 403。\n另提供 GET /health（或无需鉴权的健康检查可省略）。README.md 简述 RBAC 与租户隔离说明。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
@@ -68,9 +69,9 @@
         "hitl_reason": null
       },
       {
-        "node_id": "code_db_models",
-        "title": "SQLite 数据层与租户隔离基础实现",
-        "goal_description": "实现 SQLite 连接与建表初始化（tenants/users/roles/permissions 及关联表），封装按 tenant_id 过滤的查询与写入辅助函数，确保所有数据访问默认带租户条件，支持内存或临时文件数据库。（涉及核心代码文件 app/main.py）",
+        "node_id": "db_layer_impl",
+        "title": "数据库层与租户隔离查询封装实现",
+        "goal_description": "实现 app/database.py：SQLite 连接管理（支持内存或临时文件，可注入测试）、建表 DDL 初始化、种子数据初始化函数；封装带 tenant_id 强制过滤的通用 CRUD 辅助函数（get_by_id_in_tenant、list_in_tenant、update_in_tenant、delete_in_tenant），确保任何按 id 查询都同时校验 tenant_id，跨租户查不到记录时返回 None 以便上层转 404。输出完整 app/database.py。",
         "required_tags": [
           "python",
           "coding",
@@ -81,9 +82,9 @@
         ],
         "preferred_role": "CoderAgent",
         "depends_on": [
-          "design_schema_api"
+          "api_db_design"
         ],
-        "extra_constraints": "使用参数化 SQL 防止注入；数据库初始化需幂等，适配 TestClient 多次启动。",
+        "extra_constraints": "仅修改 app/database.py，不得修改 app/main.py；使用参数化 SQL 防注入；提供 init_db() 与 get_db() 依赖。\n【精确接口契约】交付 app/main.py 暴露 app（FastAPI + SQLite，内存库须 StaticPool + check_same_thread=False 或临时文件 SQLite）。数据库中创建名为 tenants、users、roles、permissions 的四张表（可用 SQLAlchemy 或原生 SQL DDL 建表）。通过请求头 `X-Tenant-ID` 传递租户标识（字符串，如 'tenantA'、'tenantB'），通过请求头 `X-User-Role` 传递角色（'admin' 或 'viewer' 等）。严格实现：\n1. POST /resources：请求头 X-Tenant-ID（缺失时返回 400 或 422）；JSON {\"name\": str, \"content\": str = \"\"}；角色权限校验：X-User-Role 为 'viewer' 时返回 HTTP 403（viewer 无创建权限），'admin' 可创建；成功 200/201 返回 JSON 含整数 `id`, `name`, `tenant_id`（等于请求头 X-Tenant-ID）。\n2. GET /resources：请求头 X-Tenant-ID -> 200 返回**仅属于该租户**的资源列表（JSON 数组）。\n3. GET /resources/{resource_id}：请求头 X-Tenant-ID -> 本租户资源存在返回 200（含 id, name, content, tenant_id）；**跨租户访问其他租户的资源必须返回 HTTP 404**（不泄露其他租户数据存在性）；不存在也返回 404。\n4. PUT /resources/{resource_id}：请求头 X-Tenant-ID，JSON {\"name\": str} -> 仅当资源属于该租户时更新成功返回 200；跨租户修改返回 404 或 403 且**目标资源数据绝不被篡改**。\n5. POST /admin/users：接口级权限控制——仅 X-User-Role == 'admin' 可调用（返回 200/201，JSON 传 {\"username\": str}）；X-User-Role 为 'viewer' 或其他非 admin 值（含缺失）一律返回 HTTP 403。\n另提供 GET /health（或无需鉴权的健康检查可省略）。README.md 简述 RBAC 与租户隔离说明。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
@@ -99,22 +100,24 @@
         "hitl_reason": null
       },
       {
-        "node_id": "code_auth_deps",
-        "title": "租户上下文与 RBAC 权限校验依赖实现",
-        "goal_description": "实现 X-Tenant-ID 请求头解析与租户上下文依赖，实现角色权限校验依赖/装饰器：校验当前用户是否具备所需权限，无权限返回 403；跨租户访问资源时返回 404。（涉及核心代码文件 app/main.py）",
+        "node_id": "security_impl",
+        "title": "租户上下文与权限校验依赖/装饰器实现",
+        "goal_description": "实现 app/security.py：解析 X-Tenant-ID 请求头并校验租户存在（缺失或不存在返回 400/404 约定值）；密码哈希与校验；get_current_user 依赖（基于请求头中的用户标识或简单 token 解析，并校验用户属于当前租户）；require_permission(code) 依赖工厂与 @require_permission 装饰器，无权限返回 403；提供跨租户资源访问判定辅助函数返回 404。输出完整 app/security.py。",
         "required_tags": [
           "python",
           "coding",
           "security"
         ],
         "aux_tags": [
-          "api"
+          "api",
+          "edge-case"
         ],
         "preferred_role": "CoderAgent",
         "depends_on": [
-          "design_schema_api"
+          "api_db_design",
+          "db_layer_impl"
         ],
-        "extra_constraints": "权限校验需可复用于各 CRUD 路由；缺失或非法 X-Tenant-ID 需返回明确错误。",
+        "extra_constraints": "仅修改 app/security.py，不得修改 app/main.py；不得硬编码密钥；403 与 404 语义严格区分。\n【精确接口契约】交付 app/main.py 暴露 app（FastAPI + SQLite，内存库须 StaticPool + check_same_thread=False 或临时文件 SQLite）。数据库中创建名为 tenants、users、roles、permissions 的四张表（可用 SQLAlchemy 或原生 SQL DDL 建表）。通过请求头 `X-Tenant-ID` 传递租户标识（字符串，如 'tenantA'、'tenantB'），通过请求头 `X-User-Role` 传递角色（'admin' 或 'viewer' 等）。严格实现：\n1. POST /resources：请求头 X-Tenant-ID（缺失时返回 400 或 422）；JSON {\"name\": str, \"content\": str = \"\"}；角色权限校验：X-User-Role 为 'viewer' 时返回 HTTP 403（viewer 无创建权限），'admin' 可创建；成功 200/201 返回 JSON 含整数 `id`, `name`, `tenant_id`（等于请求头 X-Tenant-ID）。\n2. GET /resources：请求头 X-Tenant-ID -> 200 返回**仅属于该租户**的资源列表（JSON 数组）。\n3. GET /resources/{resource_id}：请求头 X-Tenant-ID -> 本租户资源存在返回 200（含 id, name, content, tenant_id）；**跨租户访问其他租户的资源必须返回 HTTP 404**（不泄露其他租户数据存在性）；不存在也返回 404。\n4. PUT /resources/{resource_id}：请求头 X-Tenant-ID，JSON {\"name\": str} -> 仅当资源属于该租户时更新成功返回 200；跨租户修改返回 404 或 403 且**目标资源数据绝不被篡改**。\n5. POST /admin/users：接口级权限控制——仅 X-User-Role == 'admin' 可调用（返回 200/201，JSON 传 {\"username\": str}）；X-User-Role 为 'viewer' 或其他非 admin 值（含缺失）一律返回 HTTP 403。\n另提供 GET /health（或无需鉴权的健康检查可省略）。README.md 简述 RBAC 与租户隔离说明。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
@@ -130,9 +133,41 @@
         "hitl_reason": null
       },
       {
-        "node_id": "code_crud_routes",
-        "title": "用户/角色/资源 CRUD 接口与 app 入口实现",
-        "goal_description": "在 app/main.py 中暴露 FastAPI 应用对象 app，实现用户、角色、资源（权限）的 CRUD 路由，接入租户隔离与权限校验依赖，确保跨租户读取/修改返回 404、无权限返回 403。",
+        "node_id": "schemas_impl",
+        "title": "Pydantic 请求响应模型实现",
+        "goal_description": "实现 app/schemas.py：定义 Tenant、User、Role、Permission 的创建/更新/响应 Pydantic 模型，以及登录/鉴权相关模型；响应模型不得暴露 password_hash；字段与 api_db_design 契约完全一致。输出完整 app/schemas.py。",
+        "required_tags": [
+          "python",
+          "coding",
+          "api"
+        ],
+        "aux_tags": [
+          "edge-case"
+        ],
+        "preferred_role": "CoderAgent",
+        "depends_on": [
+          "api_db_design",
+          "security_impl"
+        ],
+        "extra_constraints": "仅修改 app/schemas.py，不得修改 app/main.py；兼容 Pydantic v2。\n【精确接口契约】交付 app/main.py 暴露 app（FastAPI + SQLite，内存库须 StaticPool + check_same_thread=False 或临时文件 SQLite）。数据库中创建名为 tenants、users、roles、permissions 的四张表（可用 SQLAlchemy 或原生 SQL DDL 建表）。通过请求头 `X-Tenant-ID` 传递租户标识（字符串，如 'tenantA'、'tenantB'），通过请求头 `X-User-Role` 传递角色（'admin' 或 'viewer' 等）。严格实现：\n1. POST /resources：请求头 X-Tenant-ID（缺失时返回 400 或 422）；JSON {\"name\": str, \"content\": str = \"\"}；角色权限校验：X-User-Role 为 'viewer' 时返回 HTTP 403（viewer 无创建权限），'admin' 可创建；成功 200/201 返回 JSON 含整数 `id`, `name`, `tenant_id`（等于请求头 X-Tenant-ID）。\n2. GET /resources：请求头 X-Tenant-ID -> 200 返回**仅属于该租户**的资源列表（JSON 数组）。\n3. GET /resources/{resource_id}：请求头 X-Tenant-ID -> 本租户资源存在返回 200（含 id, name, content, tenant_id）；**跨租户访问其他租户的资源必须返回 HTTP 404**（不泄露其他租户数据存在性）；不存在也返回 404。\n4. PUT /resources/{resource_id}：请求头 X-Tenant-ID，JSON {\"name\": str} -> 仅当资源属于该租户时更新成功返回 200；跨租户修改返回 404 或 403 且**目标资源数据绝不被篡改**。\n5. POST /admin/users：接口级权限控制——仅 X-User-Role == 'admin' 可调用（返回 200/201，JSON 传 {\"username\": str}）；X-User-Role 为 'viewer' 或其他非 admin 值（含缺失）一律返回 HTTP 403。\n另提供 GET /health（或无需鉴权的健康检查可省略）。README.md 简述 RBAC 与租户隔离说明。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "tenant_user_router_impl",
+        "title": "租户与用户 CRUD 路由实现",
+        "goal_description": "实现 app/routers/users.py：租户创建/查询接口，用户 CRUD（创建、列表、详情、更新、删除），用户角色分配接口；所有用户查询与修改必须带 tenant_id 过滤，跨租户访问返回 404；写操作校验 require_permission 权限。输出完整 app/routers/users.py。",
         "required_tags": [
           "python",
           "coding",
@@ -143,10 +178,11 @@
         ],
         "preferred_role": "CoderAgent",
         "depends_on": [
-          "code_db_models",
-          "code_auth_deps"
+          "db_layer_impl",
+          "security_impl",
+          "schemas_impl"
         ],
-        "extra_constraints": "app/main.py 必须可直接 import app；路由需覆盖列表、创建、详情、更新、删除。",
+        "extra_constraints": "仅修改 app/routers/users.py，不得修改 app/main.py；使用 APIRouter 并导出 router。\n【精确接口契约】交付 app/main.py 暴露 app（FastAPI + SQLite，内存库须 StaticPool + check_same_thread=False 或临时文件 SQLite）。数据库中创建名为 tenants、users、roles、permissions 的四张表（可用 SQLAlchemy 或原生 SQL DDL 建表）。通过请求头 `X-Tenant-ID` 传递租户标识（字符串，如 'tenantA'、'tenantB'），通过请求头 `X-User-Role` 传递角色（'admin' 或 'viewer' 等）。严格实现：\n1. POST /resources：请求头 X-Tenant-ID（缺失时返回 400 或 422）；JSON {\"name\": str, \"content\": str = \"\"}；角色权限校验：X-User-Role 为 'viewer' 时返回 HTTP 403（viewer 无创建权限），'admin' 可创建；成功 200/201 返回 JSON 含整数 `id`, `name`, `tenant_id`（等于请求头 X-Tenant-ID）。\n2. GET /resources：请求头 X-Tenant-ID -> 200 返回**仅属于该租户**的资源列表（JSON 数组）。\n3. GET /resources/{resource_id}：请求头 X-Tenant-ID -> 本租户资源存在返回 200（含 id, name, content, tenant_id）；**跨租户访问其他租户的资源必须返回 HTTP 404**（不泄露其他租户数据存在性）；不存在也返回 404。\n4. PUT /resources/{resource_id}：请求头 X-Tenant-ID，JSON {\"name\": str} -> 仅当资源属于该租户时更新成功返回 200；跨租户修改返回 404 或 403 且**目标资源数据绝不被篡改**。\n5. POST /admin/users：接口级权限控制——仅 X-User-Role == 'admin' 可调用（返回 200/201，JSON 传 {\"username\": str}）；X-User-Role 为 'viewer' 或其他非 admin 值（含缺失）一律返回 HTTP 403。\n另提供 GET /health（或无需鉴权的健康检查可省略）。README.md 简述 RBAC 与租户隔离说明。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
@@ -162,27 +198,99 @@
         "hitl_reason": null
       },
       {
-        "node_id": "test_acceptance",
-        "title": "租户隔离与权限校验测试验证",
-        "goal_description": "编写并运行 pytest 测试，使用 TestClient 验证：租户 A 无法读取/修改租户 B 数据返回 404；无权限角色访问返回 403；用户/角色/资源 CRUD 正常路径与边界场景通过。（涉及核心代码文件 app/main.py）",
+        "node_id": "role_perm_router_impl",
+        "title": "角色与权限 CRUD 路由实现",
+        "goal_description": "实现 app/routers/roles.py：角色 CRUD、角色权限绑定/解绑、权限列表与创建接口；所有角色查询与修改必须带 tenant_id 过滤，跨租户访问返回 404；写操作校验 require_permission 权限。输出完整 app/routers/roles.py。",
+        "required_tags": [
+          "python",
+          "coding",
+          "api"
+        ],
+        "aux_tags": [
+          "security"
+        ],
+        "preferred_role": "CoderAgent",
+        "depends_on": [
+          "db_layer_impl",
+          "security_impl",
+          "schemas_impl",
+          "tenant_user_router_impl"
+        ],
+        "extra_constraints": "仅修改 app/routers/roles.py，不得修改 app/main.py；使用 APIRouter 并导出 router。\n【精确接口契约】交付 app/main.py 暴露 app（FastAPI + SQLite，内存库须 StaticPool + check_same_thread=False 或临时文件 SQLite）。数据库中创建名为 tenants、users、roles、permissions 的四张表（可用 SQLAlchemy 或原生 SQL DDL 建表）。通过请求头 `X-Tenant-ID` 传递租户标识（字符串，如 'tenantA'、'tenantB'），通过请求头 `X-User-Role` 传递角色（'admin' 或 'viewer' 等）。严格实现：\n1. POST /resources：请求头 X-Tenant-ID（缺失时返回 400 或 422）；JSON {\"name\": str, \"content\": str = \"\"}；角色权限校验：X-User-Role 为 'viewer' 时返回 HTTP 403（viewer 无创建权限），'admin' 可创建；成功 200/201 返回 JSON 含整数 `id`, `name`, `tenant_id`（等于请求头 X-Tenant-ID）。\n2. GET /resources：请求头 X-Tenant-ID -> 200 返回**仅属于该租户**的资源列表（JSON 数组）。\n3. GET /resources/{resource_id}：请求头 X-Tenant-ID -> 本租户资源存在返回 200（含 id, name, content, tenant_id）；**跨租户访问其他租户的资源必须返回 HTTP 404**（不泄露其他租户数据存在性）；不存在也返回 404。\n4. PUT /resources/{resource_id}：请求头 X-Tenant-ID，JSON {\"name\": str} -> 仅当资源属于该租户时更新成功返回 200；跨租户修改返回 404 或 403 且**目标资源数据绝不被篡改**。\n5. POST /admin/users：接口级权限控制——仅 X-User-Role == 'admin' 可调用（返回 200/201，JSON 传 {\"username\": str}）；X-User-Role 为 'viewer' 或其他非 admin 值（含缺失）一律返回 HTTP 403。\n另提供 GET /health（或无需鉴权的健康检查可省略）。README.md 简述 RBAC 与租户隔离说明。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "main_integration_impl",
+        "title": "FastAPI 入口集成与 app 对象暴露",
+        "goal_description": "实现 app/main.py：创建 FastAPI 实例并暴露模块级 app 对象；注册 users/roles 路由；应用启动时初始化 SQLite 表与种子数据（默认租户、管理员角色与权限）；统一异常处理（404/403/401/409）；提供健康检查接口。汇总上游全部子模块，输出完整可运行的 app/main.py。",
+        "required_tags": [
+          "python",
+          "coding",
+          "api"
+        ],
+        "aux_tags": [
+          "architecture"
+        ],
+        "preferred_role": "CoderAgent",
+        "depends_on": [
+          "tenant_user_router_impl",
+          "role_perm_router_impl"
+        ],
+        "extra_constraints": "必须输出完整 app/main.py 且暴露 app；数据库使用 SQLite 内存或临时文件，断网可运行；不得引入外部数据库依赖。\n【精确接口契约】交付 app/main.py 暴露 app（FastAPI + SQLite，内存库须 StaticPool + check_same_thread=False 或临时文件 SQLite）。数据库中创建名为 tenants、users、roles、permissions 的四张表（可用 SQLAlchemy 或原生 SQL DDL 建表）。通过请求头 `X-Tenant-ID` 传递租户标识（字符串，如 'tenantA'、'tenantB'），通过请求头 `X-User-Role` 传递角色（'admin' 或 'viewer' 等）。严格实现：\n1. POST /resources：请求头 X-Tenant-ID（缺失时返回 400 或 422）；JSON {\"name\": str, \"content\": str = \"\"}；角色权限校验：X-User-Role 为 'viewer' 时返回 HTTP 403（viewer 无创建权限），'admin' 可创建；成功 200/201 返回 JSON 含整数 `id`, `name`, `tenant_id`（等于请求头 X-Tenant-ID）。\n2. GET /resources：请求头 X-Tenant-ID -> 200 返回**仅属于该租户**的资源列表（JSON 数组）。\n3. GET /resources/{resource_id}：请求头 X-Tenant-ID -> 本租户资源存在返回 200（含 id, name, content, tenant_id）；**跨租户访问其他租户的资源必须返回 HTTP 404**（不泄露其他租户数据存在性）；不存在也返回 404。\n4. PUT /resources/{resource_id}：请求头 X-Tenant-ID，JSON {\"name\": str} -> 仅当资源属于该租户时更新成功返回 200；跨租户修改返回 404 或 403 且**目标资源数据绝不被篡改**。\n5. POST /admin/users：接口级权限控制——仅 X-User-Role == 'admin' 可调用（返回 200/201，JSON 传 {\"username\": str}）；X-User-Role 为 'viewer' 或其他非 admin 值（含缺失）一律返回 HTTP 403。\n另提供 GET /health（或无需鉴权的健康检查可省略）。README.md 简述 RBAC 与租户隔离说明。",
+        "manual_agent_id": null,
+        "model_tier": "main",
+        "max_retries": 3,
+        "retry_count": 0,
+        "timeout_sec": 180,
+        "status": "PENDING",
+        "context_version": 1,
+        "row_version": 1,
+        "assigned_agent_id": null,
+        "critic_score": null,
+        "blocked_by_hitl": false,
+        "output_ref": null,
+        "hitl_reason": null
+      },
+      {
+        "node_id": "test_suite_impl",
+        "title": "边界单元测试编写与 pytest 验证",
+        "goal_description": "编写 tests/test_rbac.py：使用 TestClient 覆盖租户 A 无法读取/修改/删除租户 B 的用户与角色（断言 404）、无权限角色访问受保护接口返回 403、缺失或非法 X-Tenant-ID 处理、用户/角色/资源 CRUD 正常流程、角色权限绑定后权限生效；在沙箱运行 pytest 并输出客观验收结论与缺陷定位。",
         "required_tags": [
           "testing",
           "debug",
           "edge-case"
         ],
         "aux_tags": [
-          "python"
+          "python",
+          "coding"
         ],
         "preferred_role": "TesterAgent",
         "depends_on": [
-          "code_crud_routes"
+          "main_integration_impl",
+          "db_layer_impl",
+          "security_impl",
+          "schemas_impl",
+          "tenant_user_router_impl",
+          "role_perm_router_impl"
         ],
-        "extra_constraints": "测试需在断网沙箱内可运行，使用 SQLite 内存或临时文件，不依赖外部服务。",
+        "extra_constraints": "测试必须可离线运行；若发现缺陷需给出具体文件与行号定位，不得修改 app/main.py 逻辑。\n【精确接口契约】交付 app/main.py 暴露 app（FastAPI + SQLite，内存库须 StaticPool + check_same_thread=False 或临时文件 SQLite）。数据库中创建名为 tenants、users、roles、permissions 的四张表（可用 SQLAlchemy 或原生 SQL DDL 建表）。通过请求头 `X-Tenant-ID` 传递租户标识（字符串，如 'tenantA'、'tenantB'），通过请求头 `X-User-Role` 传递角色（'admin' 或 'viewer' 等）。严格实现：\n1. POST /resources：请求头 X-Tenant-ID（缺失时返回 400 或 422）；JSON {\"name\": str, \"content\": str = \"\"}；角色权限校验：X-User-Role 为 'viewer' 时返回 HTTP 403（viewer 无创建权限），'admin' 可创建；成功 200/201 返回 JSON 含整数 `id`, `name`, `tenant_id`（等于请求头 X-Tenant-ID）。\n2. GET /resources：请求头 X-Tenant-ID -> 200 返回**仅属于该租户**的资源列表（JSON 数组）。\n3. GET /resources/{resource_id}：请求头 X-Tenant-ID -> 本租户资源存在返回 200（含 id, name, content, tenant_id）；**跨租户访问其他租户的资源必须返回 HTTP 404**（不泄露其他租户数据存在性）；不存在也返回 404。\n4. PUT /resources/{resource_id}：请求头 X-Tenant-ID，JSON {\"name\": str} -> 仅当资源属于该租户时更新成功返回 200；跨租户修改返回 404 或 403 且**目标资源数据绝不被篡改**。\n5. POST /admin/users：接口级权限控制——仅 X-User-Role == 'admin' 可调用（返回 200/201，JSON 传 {\"username\": str}）；X-User-Role 为 'viewer' 或其他非 admin 值（含缺失）一律返回 HTTP 403。\n另提供 GET /health（或无需鉴权的健康检查可省略）。README.md 简述 RBAC 与租户隔离说明。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
         "retry_count": 0,
-        "timeout_sec": 180,
+        "timeout_sec": 240,
         "status": "PENDING",
         "context_version": 1,
         "row_version": 1,
@@ -193,9 +301,9 @@
         "hitl_reason": null
       },
       {
-        "node_id": "review_docs",
+        "node_id": "review_and_docs",
         "title": "安全审查与工程文档汇总",
-        "goal_description": "审查代码中的硬编码密钥、SQL 注入、租户隔离遗漏等安全问题，核对 403/404 语义一致性，撰写 README 说明启动方式、接口列表、表结构与验收结论。",
+        "goal_description": "审查全部代码：检查硬编码密钥、SQL 注入风险、跨租户过滤遗漏、403/404 语义一致性、password_hash 泄露；撰写 README.md，包含项目结构、运行方式、接口清单、鉴权与租户隔离说明、测试执行结果摘要。",
         "required_tags": [
           "review",
           "security",
@@ -206,9 +314,9 @@
         ],
         "preferred_role": "DocReviewerAgent",
         "depends_on": [
-          "test_acceptance"
+          "test_suite_impl"
         ],
-        "extra_constraints": "文档需明确 app/main.py 入口与 X-Tenant-ID 使用方式。",
+        "extra_constraints": "输出 README.md 与审查结论；如发现高危问题需明确列出修复建议。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,

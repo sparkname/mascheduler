@@ -134,12 +134,36 @@ def _build_case(row: tuple[str, str, str, str, str, str]) -> dict[str, Any]:
 
 
 CASES: list[dict[str, Any]] = [_build_case(r) for r in _RAW_CASES]
+
+
+def _attach_sealed_contracts() -> None:
+    """Attach public interface contract from case.yaml (never sealed test code)."""
+    from pathlib import Path
+
+    import yaml
+
+    cases_dir = Path(__file__).resolve().parents[3] / "benchmarks" / "cases"
+    for c in CASES:
+        yml = cases_dir / c["id"] / "case.yaml"
+        if yml.exists():
+            meta = yaml.safe_load(yml.read_text(encoding="utf-8")) or {}
+            c["contract_prompt"] = str(meta.get("contract_prompt") or "")
+            c["expected_signature"] = str(meta.get("expected_signature") or "")
+            c["score_threshold"] = float(meta.get("score_threshold") or 0.85)
+        else:
+            c["contract_prompt"] = c["signature_hint"]
+            c["expected_signature"] = c["expected_file"]
+            c["score_threshold"] = 0.85
+
+
 CASE_MAP: dict[str, dict[str, Any]] = {c["id"]: c for c in CASES}
 
 assert len(CASES) == 30, f"expected 30 cases, got {len(CASES)}"
 assert sum(1 for c in CASES if c["level"] == "easy") == 10
 assert sum(1 for c in CASES if c["level"] == "medium") == 10
 assert sum(1 for c in CASES if c["level"] == "hard") == 10
+
+_attach_sealed_contracts()
 
 
 def get_case(case_id: str) -> dict[str, Any]:

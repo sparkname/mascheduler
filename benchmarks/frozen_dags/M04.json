@@ -1,57 +1,28 @@
 {
   "case_id": "M04",
-  "frozen_at": "2026-12-24T13:40:07.063312+08:00",
+  "frozen_at": "2026-12-24T14:45:04.721414+08:00",
   "model": "deepseek-ai/DeepSeek-V4.1-Flash",
   "source": "Planner",
   "planner_attempts": 1,
-  "node_count": 7,
+  "node_count": 6,
   "dag": {
     "root_goal": "实现带标签筛选、截止时间排序、状态批量更新与软删除的 Todo FastAPI 服务（app/main.py 暴露 app，SQLite 存储），含 OpenAPI 文档说明与 README。",
     "nodes": [
       {
-        "node_id": "plan_requirements",
-        "title": "需求拆解与验收范围规划",
-        "goal_description": "梳理 Todo 服务的核心功能：CRUD、标签筛选、截止时间排序、状态批量更新、软删除；明确隐藏验收重点（TestClient 全流程 CRUD、筛选组合正确）对应的验收点，输出任务边界与模块划分说明。",
-        "required_tags": [
-          "planning",
-          "decomposition"
-        ],
-        "aux_tags": [
-          "architecture"
-        ],
-        "preferred_role": "PlannerAgent",
-        "depends_on": [],
-        "extra_constraints": "明确 app/main.py 必须暴露 FastAPI 应用对象 app，数据库使用 SQLite 内存或临时文件，禁止依赖外部 MySQL。",
-        "manual_agent_id": null,
-        "model_tier": "main",
-        "max_retries": 3,
-        "retry_count": 0,
-        "timeout_sec": 180,
-        "status": "PENDING",
-        "context_version": 1,
-        "row_version": 1,
-        "assigned_agent_id": null,
-        "critic_score": null,
-        "blocked_by_hitl": false,
-        "output_ref": null,
-        "hitl_reason": null
-      },
-      {
         "node_id": "design_api_db",
-        "title": "API 接口与 SQLite 数据模型设计",
-        "goal_description": "设计 Todo 数据模型（id、title、description、tags、due_date、status、deleted_at、created_at、updated_at 等）与 SQLite DDL；定义 REST API 路径、方法、请求响应字段：创建/查询/更新/删除 Todo、按标签筛选、按截止时间排序、状态批量更新、软删除；输出接口文档与模块边界说明。",
+        "title": "接口与数据库设计",
+        "goal_description": "设计 Todo 数据模型（id、title、description、tags、due_at、status、deleted_at、created_at、updated_at）、SQLite 表结构 DDL、REST API 路径与请求响应字段，覆盖：创建/查询/更新/删除 Todo、按标签筛选（多标签 AND/OR 语义明确）、按截止时间排序（asc/desc）、状态批量更新（PATCH /todos/batch-status）、软删除（DELETE 置 deleted_at，默认查询排除已删除）。输出接口文档与 SQL DDL 到 docs/design.md。",
         "required_tags": [
           "api",
-          "database"
-        ],
-        "aux_tags": [
+          "database",
           "architecture"
         ],
-        "preferred_role": "DesignerAgent",
-        "depends_on": [
-          "plan_requirements"
+        "aux_tags": [
+          "planning"
         ],
-        "extra_constraints": "字段命名采用 snake_case；软删除通过 deleted_at 标记，默认查询排除已删除记录；批量更新接口需支持一次提交多个 id 与目标状态；排序参数需支持 due_date 升序/降序；标签筛选需支持多标签组合语义说明。",
+        "preferred_role": "DesignerAgent",
+        "depends_on": [],
+        "extra_constraints": "字段命名 snake_case；SQLite 使用内存或临时文件，禁止外部数据库依赖；明确软删除后默认列表不可见、批量更新仅作用于未删除记录。\n【精确接口契约】交付 app/main.py 暴露 app（FastAPI + SQLite），并在 README.md 中写明启动命令（必须出现 `uvicorn` 字样）与包含 `/todos` 的接口列表章节（README >= 250 字符）。严格实现以下接口与 JSON 契约：\n1. POST /todos：JSON {\"title\": str, \"tags\": list[str] = [], \"due_ts\": float | None = None} -> 200/201，响应含 `id` (int)、`title`、`tags` (list)、`due_ts`、`status`（默认 \"todo\"）、`deleted`（默认 false，布尔）。\n2. GET /todos：支持查询参数 `tag`（str，可选，只返回 tags 中包含该字符串标签的未软删项）、`sort_by_due`（str，可选 'asc' 或 'desc'：按 due_ts 升/降序，due_ts 为 None 的项无论升降序都排在最后）与 `include_deleted`（bool 默认 False）。默认不返回软删除项；返回 JSON 数组（每个元素同上结构）。\n3. POST /todos/batch_status：JSON {\"ids\": list[int], \"status\": str}（status 取 'todo'/'doing'/'done'）-> 200 返回 {\"updated\": int}（实际更新到的未删除任务数）并持久化 status。\n4. GET /todos/{todo_id} -> 200 返回单个 todo（含上述字段），不存在返回 404。\n5. DELETE /todos/{todo_id} -> 200 软删除（标记 deleted=true 或等价存储，不要物理删行导致统计混乱；随后默认 GET /todos 不含该条），不存在返回 404。\n注意：路由声明顺序确保 `/todos/batch_status` 不被 `/todos/{todo_id}` 的字符串路由误捕获。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
@@ -67,12 +38,13 @@
         "hitl_reason": null
       },
       {
-        "node_id": "code_core_crud",
-        "title": "核心 CRUD 与 SQLite 存储实现",
-        "goal_description": "在 app/main.py 中实现 FastAPI 应用对象 app、SQLite 连接与建表逻辑、Todo 的创建、单条查询、列表查询、更新与删除基础接口，确保 TestClient 可直接导入 app 并完成全流程 CRUD。",
+        "node_id": "code_models_db",
+        "title": "数据模型与 SQLite 存储层实现",
+        "goal_description": "在 app/db.py 与 app/models.py 中实现 SQLite 连接管理（内存或临时文件，支持测试隔离）、建表 DDL、Pydantic 请求/响应模型（TodoCreate、TodoUpdate、TodoOut、BatchStatusUpdate 等），以及标签筛选、截止时间排序、软删除、批量状态更新的数据访问函数。不修改 app/main.py。",
         "required_tags": [
           "python",
-          "coding"
+          "coding",
+          "database"
         ],
         "aux_tags": [
           "api"
@@ -81,7 +53,7 @@
         "depends_on": [
           "design_api_db"
         ],
-        "extra_constraints": "数据库使用 SQLite 内存或临时文件，沙箱断网可运行；app 必须位于 app/main.py 且可被 TestClient 导入；不得硬编码密钥。",
+        "extra_constraints": "仅写 app/db.py 与 app/models.py；函数签名与 docs/design.md 一致；SQL 使用参数化查询防注入。\n【精确接口契约】交付 app/main.py 暴露 app（FastAPI + SQLite），并在 README.md 中写明启动命令（必须出现 `uvicorn` 字样）与包含 `/todos` 的接口列表章节（README >= 250 字符）。严格实现以下接口与 JSON 契约：\n1. POST /todos：JSON {\"title\": str, \"tags\": list[str] = [], \"due_ts\": float | None = None} -> 200/201，响应含 `id` (int)、`title`、`tags` (list)、`due_ts`、`status`（默认 \"todo\"）、`deleted`（默认 false，布尔）。\n2. GET /todos：支持查询参数 `tag`（str，可选，只返回 tags 中包含该字符串标签的未软删项）、`sort_by_due`（str，可选 'asc' 或 'desc'：按 due_ts 升/降序，due_ts 为 None 的项无论升降序都排在最后）与 `include_deleted`（bool 默认 False）。默认不返回软删除项；返回 JSON 数组（每个元素同上结构）。\n3. POST /todos/batch_status：JSON {\"ids\": list[int], \"status\": str}（status 取 'todo'/'doing'/'done'）-> 200 返回 {\"updated\": int}（实际更新到的未删除任务数）并持久化 status。\n4. GET /todos/{todo_id} -> 200 返回单个 todo（含上述字段），不存在返回 404。\n5. DELETE /todos/{todo_id} -> 200 软删除（标记 deleted=true 或等价存储，不要物理删行导致统计混乱；随后默认 GET /todos 不含该条），不存在返回 404。\n注意：路由声明顺序确保 `/todos/batch_status` 不被 `/todos/{todo_id}` 的字符串路由误捕获。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
@@ -97,22 +69,23 @@
         "hitl_reason": null
       },
       {
-        "node_id": "code_filter_sort",
-        "title": "标签筛选与截止时间排序实现",
-        "goal_description": "实现列表接口的标签筛选（单标签与多标签组合）与按截止时间排序（升序/降序）能力，保证筛选与排序组合使用时结果正确，并排除软删除记录。（涉及核心代码文件 app/main.py）",
+        "node_id": "code_service_logic",
+        "title": "业务逻辑与筛选排序算法实现",
+        "goal_description": "在 app/services.py 中实现 Todo 业务逻辑：标签筛选（支持多标签组合语义）、截止时间排序（asc/desc，空值处理）、状态批量更新（校验状态枚举、返回更新数量与结果）、软删除与恢复、分页参数处理。不修改 app/main.py。",
         "required_tags": [
           "python",
           "coding",
           "algorithm"
         ],
         "aux_tags": [
-          "api"
+          "edge-case"
         ],
         "preferred_role": "CoderAgent",
         "depends_on": [
-          "code_core_crud"
+          "design_api_db",
+          "code_models_db"
         ],
-        "extra_constraints": "筛选与排序参数需与设计文档一致；空结果返回空列表而非报错；due_date 为空值的排序行为需明确且稳定。",
+        "extra_constraints": "仅写 app/services.py；复用 app/db.py 的访问函数；对非法状态、不存在的 id、已删除记录给出明确错误语义。\n【精确接口契约】交付 app/main.py 暴露 app（FastAPI + SQLite），并在 README.md 中写明启动命令（必须出现 `uvicorn` 字样）与包含 `/todos` 的接口列表章节（README >= 250 字符）。严格实现以下接口与 JSON 契约：\n1. POST /todos：JSON {\"title\": str, \"tags\": list[str] = [], \"due_ts\": float | None = None} -> 200/201，响应含 `id` (int)、`title`、`tags` (list)、`due_ts`、`status`（默认 \"todo\"）、`deleted`（默认 false，布尔）。\n2. GET /todos：支持查询参数 `tag`（str，可选，只返回 tags 中包含该字符串标签的未软删项）、`sort_by_due`（str，可选 'asc' 或 'desc'：按 due_ts 升/降序，due_ts 为 None 的项无论升降序都排在最后）与 `include_deleted`（bool 默认 False）。默认不返回软删除项；返回 JSON 数组（每个元素同上结构）。\n3. POST /todos/batch_status：JSON {\"ids\": list[int], \"status\": str}（status 取 'todo'/'doing'/'done'）-> 200 返回 {\"updated\": int}（实际更新到的未删除任务数）并持久化 status。\n4. GET /todos/{todo_id} -> 200 返回单个 todo（含上述字段），不存在返回 404。\n5. DELETE /todos/{todo_id} -> 200 软删除（标记 deleted=true 或等价存储，不要物理删行导致统计混乱；随后默认 GET /todos 不含该条），不存在返回 404。\n注意：路由声明顺序确保 `/todos/batch_status` 不被 `/todos/{todo_id}` 的字符串路由误捕获。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
@@ -128,21 +101,23 @@
         "hitl_reason": null
       },
       {
-        "node_id": "code_batch_softdelete",
-        "title": "状态批量更新与软删除实现",
-        "goal_description": "实现状态批量更新接口（按 id 列表批量修改 status）与软删除接口（写入 deleted_at），并确保软删除记录在默认查询、筛选与排序中均被排除。（涉及核心代码文件 app/main.py）",
+        "node_id": "code_main_app",
+        "title": "FastAPI 入口集成实现",
+        "goal_description": "在 app/main.py 中暴露 FastAPI 应用对象 app，注册全部路由（创建、列表查询含标签筛选与截止时间排序、详情、更新、软删除、批量状态更新），接入 app/services.py 与 app/db.py，配置 OpenAPI 元信息（title、description、tags），确保 TestClient 可直接导入 app 并完成全流程 CRUD。",
         "required_tags": [
           "python",
-          "coding"
+          "coding",
+          "api"
         ],
         "aux_tags": [
-          "database"
+          "architecture"
         ],
         "preferred_role": "CoderAgent",
         "depends_on": [
-          "code_core_crud"
+          "code_models_db",
+          "code_service_logic"
         ],
-        "extra_constraints": "批量更新需处理不存在的 id 并返回明确结果；软删除需幂等；不得使用字符串拼接 SQL，使用参数化查询防注入。",
+        "extra_constraints": "入口固定为 app/main.py 且必须暴露 app 对象；不得引入外部网络依赖；启动时自动建表。\n【精确接口契约】交付 app/main.py 暴露 app（FastAPI + SQLite），并在 README.md 中写明启动命令（必须出现 `uvicorn` 字样）与包含 `/todos` 的接口列表章节（README >= 250 字符）。严格实现以下接口与 JSON 契约：\n1. POST /todos：JSON {\"title\": str, \"tags\": list[str] = [], \"due_ts\": float | None = None} -> 200/201，响应含 `id` (int)、`title`、`tags` (list)、`due_ts`、`status`（默认 \"todo\"）、`deleted`（默认 false，布尔）。\n2. GET /todos：支持查询参数 `tag`（str，可选，只返回 tags 中包含该字符串标签的未软删项）、`sort_by_due`（str，可选 'asc' 或 'desc'：按 due_ts 升/降序，due_ts 为 None 的项无论升降序都排在最后）与 `include_deleted`（bool 默认 False）。默认不返回软删除项；返回 JSON 数组（每个元素同上结构）。\n3. POST /todos/batch_status：JSON {\"ids\": list[int], \"status\": str}（status 取 'todo'/'doing'/'done'）-> 200 返回 {\"updated\": int}（实际更新到的未删除任务数）并持久化 status。\n4. GET /todos/{todo_id} -> 200 返回单个 todo（含上述字段），不存在返回 404。\n5. DELETE /todos/{todo_id} -> 200 软删除（标记 deleted=true 或等价存储，不要物理删行导致统计混乱；随后默认 GET /todos 不含该条），不存在返回 404。\n注意：路由声明顺序确保 `/todos/batch_status` 不被 `/todos/{todo_id}` 的字符串路由误捕获。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
@@ -158,23 +133,24 @@
         "hitl_reason": null
       },
       {
-        "node_id": "test_acceptance",
-        "title": "TestClient 全流程与边界测试验证",
-        "goal_description": "编写 pytest 测试，使用 FastAPI TestClient 覆盖全流程 CRUD、标签筛选组合、截止时间排序、状态批量更新、软删除及边界场景（空列表、非法参数、重复删除等），在沙箱运行并给出客观验收结论与缺陷定位。（涉及核心代码文件 app/main.py）",
+        "node_id": "test_api_flow",
+        "title": "全流程与边界测试验证",
+        "goal_description": "编写 pytest 测试（tests/test_todo_api.py），使用 TestClient 覆盖：创建/查询/更新/软删除全流程 CRUD、标签筛选组合、截止时间排序 asc/desc、状态批量更新、软删除后默认不可见、非法输入与不存在 id 的边界情况；在沙箱运行 pytest 并输出客观验收结论与缺陷定位。",
         "required_tags": [
           "testing",
+          "debug",
           "edge-case"
         ],
         "aux_tags": [
-          "debug",
           "python"
         ],
         "preferred_role": "TesterAgent",
         "depends_on": [
-          "code_filter_sort",
-          "code_batch_softdelete"
+          "code_main_app",
+          "code_models_db",
+          "code_service_logic"
         ],
-        "extra_constraints": "测试需在断网沙箱中可运行；每个测试使用独立 SQLite 临时库或内存库避免相互污染；失败时给出具体缺陷定位。",
+        "extra_constraints": "测试使用独立临时 SQLite 文件或内存库，避免用例间污染；失败时给出具体缺陷定位。\n【精确接口契约】交付 app/main.py 暴露 app（FastAPI + SQLite），并在 README.md 中写明启动命令（必须出现 `uvicorn` 字样）与包含 `/todos` 的接口列表章节（README >= 250 字符）。严格实现以下接口与 JSON 契约：\n1. POST /todos：JSON {\"title\": str, \"tags\": list[str] = [], \"due_ts\": float | None = None} -> 200/201，响应含 `id` (int)、`title`、`tags` (list)、`due_ts`、`status`（默认 \"todo\"）、`deleted`（默认 false，布尔）。\n2. GET /todos：支持查询参数 `tag`（str，可选，只返回 tags 中包含该字符串标签的未软删项）、`sort_by_due`（str，可选 'asc' 或 'desc'：按 due_ts 升/降序，due_ts 为 None 的项无论升降序都排在最后）与 `include_deleted`（bool 默认 False）。默认不返回软删除项；返回 JSON 数组（每个元素同上结构）。\n3. POST /todos/batch_status：JSON {\"ids\": list[int], \"status\": str}（status 取 'todo'/'doing'/'done'）-> 200 返回 {\"updated\": int}（实际更新到的未删除任务数）并持久化 status。\n4. GET /todos/{todo_id} -> 200 返回单个 todo（含上述字段），不存在返回 404。\n5. DELETE /todos/{todo_id} -> 200 软删除（标记 deleted=true 或等价存储，不要物理删行导致统计混乱；随后默认 GET /todos 不含该条），不存在返回 404。\n注意：路由声明顺序确保 `/todos/batch_status` 不被 `/todos/{todo_id}` 的字符串路由误捕获。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
@@ -190,9 +166,9 @@
         "hitl_reason": null
       },
       {
-        "node_id": "review_docs",
-        "title": "代码安全审查与 README/OpenAPI 文档汇总",
-        "goal_description": "审查代码中的硬编码密钥、SQL 注入等安全规范问题；核对 OpenAPI 文档说明（接口路径、参数、响应示例）与 README（安装、运行、接口说明、测试方式）的完整性并输出最终工程报告。",
+        "node_id": "review_and_readme",
+        "title": "代码审查与 README 文档撰写",
+        "goal_description": "审查 app/main.py、app/services.py、app/db.py、app/models.py 的安全与规范问题（硬编码密钥、SQL 注入、异常处理），并撰写 README.md：项目结构、运行方式、API 端点说明、OpenAPI 文档访问路径（/docs、/openapi.json）、标签筛选与排序与批量更新与软删除的使用示例。",
         "required_tags": [
           "review",
           "security",
@@ -203,9 +179,9 @@
         ],
         "preferred_role": "DocReviewerAgent",
         "depends_on": [
-          "test_acceptance"
+          "test_api_flow"
         ],
-        "extra_constraints": "README 需说明如何启动服务与运行测试；OpenAPI 说明需覆盖筛选、排序、批量更新与软删除接口；审查结论需明确是否通过。",
+        "extra_constraints": "README 中的示例请求需与实现接口一致；审查结论需列出发现的问题与修复建议。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,

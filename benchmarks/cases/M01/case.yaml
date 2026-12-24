@@ -1,0 +1,62 @@
+id: M01
+case_id: M01
+title: 图书借阅管理接口
+level: medium
+level_label: 中等
+kind: fastapi
+requirement: 设计并实现 FastAPI 图书与借阅 CRUD，含库存副本数控制、借书/还书状态流转与逾期标记
+preferred_role_hints:
+- api
+- database
+- python
+expected_file: app/main.py
+expected_signature: 'app/main.py -> app: FastAPI'
+contract_prompt: '交付入口固定为 app/main.py（必须暴露 FastAPI 应用对象 app，所有测试通过 from app.main import
+  app 与 TestClient(app) 调用；持久化使用 SQLite，内存库须配 check_same_thread=False 与 StaticPool，或使用临时文件
+  SQLite，禁止连接 MySQL）。必须严格实现以下 REST 路径与契约（路径名与字段名一字不差）：
+
+  1. POST /books：JSON {"title": str, "author": str, "isbn": str, "total_copies": int}；成功返回
+  200 或 201，响应 JSON 至少含整数 `id` 与 `available_copies`（初始等于 total_copies）；支持 GET /books（返回图书
+  list）与 GET /books/{book_id}（不存在 404）。
+
+  2. POST /borrow：JSON {"book_id": int, "user_id": str, "days": float = 14}（days 支持负数便于测试逾期，到期时间
+  due_ts = time.time() + days*86400）；成功返回 200，响应 JSON 含 `loan_id`（int）与 `id`（int，等于
+  loan_id）以及 `status`（值为 "borrowed"）；可借副本不足时返回 HTTP 409（不创建借阅记录、副本数不变），book_id 不存在返回
+  404；成功借出后 available_copies 减 1。
+
+  3. POST /return：JSON {"loan_id": int}；成功返回 200 并将该书 available_copies 加 1，借阅状态置为
+  "returned"，响应 JSON 含 `status` 字段；重复还书返回 HTTP 400，loan_id 不存在返回 404。
+
+  4. GET /loans：返回借阅记录 JSON 数组（支持可选查询参数 user_id 过滤）。每条记录至少含 `id`, `book_id`, `user_id`,
+  `status`, `due_ts`；未归还且当前时间已超过 due_ts 的借阅记录，查询时 status 必须为 "overdue"（已归还记录保持 "returned"）。建表使用
+  books 与 loans 表；另生成 README.md 说明启动与接口。'
+score_threshold: 0.85
+score_weights:
+  pytest: 0.5
+  acceptance: 0.3
+  static: 0.2
+success_rule: CaseScore >= 0.85 and PytestPassRate > 0
+test_focus: 密封 pytest（test_case.py）+ 非 pytest 验收点（checks.py）+ AST 静态规则
+acceptance_rules:
+- type: entry_file
+  path: app/main.py
+  min_bytes: 300
+- type: openapi_paths
+  name: OpenAPI 声明图书与借阅核心路径
+  routes:
+  - - POST
+    - /books
+  - - GET
+    - /books
+  - - POST
+    - /borrow
+  - - POST
+    - /return
+  - - GET
+    - /loans
+- type: schema_tokens
+  name: books 与 loans 数据表定义
+  tokens:
+  - books
+  - loans
+  - available_copies

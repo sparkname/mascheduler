@@ -1,0 +1,42 @@
+id: M07
+case_id: M07
+title: 会议室预约冲突检测
+level: medium
+level_label: 中等
+kind: module
+requirement: 实现会议室、预约时段管理接口，拒绝同一会议室时间段重叠的预约，支持全天空闲时段查询
+preferred_role_hints:
+- python
+- coding
+- algorithm
+expected_file: solution.py
+expected_signature: solution.py
+contract_prompt: '交付 solution.py，顶层定义类 MeetingRoomService()（无参构造）。方法签名：
+
+  - add_room(room_id: str) -> None：注册会议室（重复添加幂等不报错）。
+
+  - book(room_id: str, user_id: str, start_ts: float, end_ts: float) -> int：成功返回整数
+  booking_id。规则：start_ts 必须严格小于 end_ts 否则抛 ValueError；room_id 未注册抛 ValueError；与同一会议室已有未取消预约采用半开区间
+  [start_ts, end_ts) 判定重叠（即前一场 end_ts 等于后一场 start_ts 边界相接不算冲突），重叠时抛 ValueError 且不写入；不同会议室之间互不影响，跨天时段正常支持。
+
+  - cancel(booking_id: int) -> bool：取消已存在且未取消的预约返回 True，不存在或已取消返回 False。
+
+  - free_slots(room_id: str, day_start_ts: float, day_end_ts: float) -> list[tuple[int,
+  int]]：返回该会议室在 [day_start_ts, day_end_ts] 内扣除所有有效预约后的空闲时段列表，按起始时间升序返回非空整数元组列表 [(s1,e1),(s2,e2),...]（各空闲段互不重叠且与预约段无缝衔接）；room_id
+  不存在抛 ValueError。'
+score_threshold: 0.85
+score_weights:
+  pytest: 0.5
+  acceptance: 0.3
+  static: 0.2
+success_rule: CaseScore >= 0.85 and PytestPassRate > 0
+test_focus: 密封 pytest（test_case.py）+ 非 pytest 验收点（checks.py）+ AST 静态规则
+acceptance_rules:
+- type: entry_file
+  path: solution.py
+  min_bytes: 200
+- type: schema_tokens
+  tokens:
+  - book
+  - cancel
+  - free_slots

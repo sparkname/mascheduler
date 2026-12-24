@@ -1,0 +1,36 @@
+id: S08
+case_id: S08
+title: 布隆过滤器模拟
+level: easy
+level_label: 简单
+kind: module
+requirement: 实现基于 bitarray 与多哈希种子的简单布隆过滤器，支持 add 和 might_contain 并统计误判率
+preferred_role_hints:
+- python
+- coding
+- algorithm
+expected_file: solution.py
+expected_signature: solution.py
+contract_prompt: '交付 solution.py，顶层定义类 BloomFilter(capacity: int, error_rate: float
+  = 0.01)。方法签名：add(self, item) -> None、might_contain(self, item) -> bool、estimated_false_positive_rate(self)
+  -> float。item 支持 str/int 等可转字符串对象（内部统一编码为 utf-8 bytes）。位数组大小 m 与哈希个数 k 根据 capacity
+  n 与 error_rate 按公式计算（k=round(-ln(p)/ln2)，至少为 1），使用 hashlib（如 sha256/md5 摘要切分）双哈希
+  h_i=(h1+i*h2)%m 生成 k 个独立位下标，位数组用 bytearray 或 list[bool]。已 add 的元素 must might_contain
+  返回 True（零漏报）；estimated_false_positive_rate 返回当前理论误判率估计 (1 - exp(-k*n_est/m))^k（n_est
+  为已插入估计元素数，可用插入次数估计），空过滤器返回 0.0，范围在 [0, 1] 内。'
+score_threshold: 0.85
+score_weights:
+  pytest: 0.5
+  acceptance: 0.3
+  static: 0.2
+success_rule: CaseScore >= 0.85 and PytestPassRate > 0
+test_focus: 密封 pytest（test_case.py）+ 非 pytest 验收点（checks.py）+ AST 静态规则
+acceptance_rules:
+- type: entry_file
+  path: solution.py
+  min_bytes: 150
+- type: schema_tokens
+  tokens:
+  - add
+  - might_contain
+  - estimated_false_positive_rate

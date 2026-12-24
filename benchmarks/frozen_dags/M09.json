@@ -1,17 +1,17 @@
 {
   "case_id": "M09",
-  "frozen_at": "2026-12-24T13:40:01.627151+08:00",
+  "frozen_at": "2026-12-24T14:45:04.742097+08:00",
   "model": "deepseek-ai/DeepSeek-V4.1-Flash",
   "source": "Planner",
   "planner_attempts": 1,
-  "node_count": 7,
+  "node_count": 6,
   "dag": {
     "root_goal": "实现员工考勤统计模块 solution.py（AttendanceService 类），支持打卡记录导入、迟到/早退判定（弹性分钟阈值可配）、跨零点打卡归属上班日期、缺卡标记与月度出勤天数/加班时长汇总 summarize_month(emp_id, year_month)->dict。",
     "nodes": [
       {
-        "node_id": "plan_requirements",
-        "title": "需求拆解与模块边界规划",
-        "goal_description": "梳理考勤模块的核心概念与边界：打卡记录字段（emp_id、打卡时间戳、打卡类型/方向）、班次规则（上班/下班时间、弹性分钟阈值、加班起算点）、跨零点打卡归属上班日期的判定规则、缺卡判定规则、月度汇总口径（出勤天数、迟到/早退次数、缺卡次数、加班时长）。输出一份结构化需求说明与模块边界清单，明确 AttendanceService 的公开方法签名与内部职责划分，作为后续设计与编码的唯一依据。",
+        "node_id": "node_requirements_analysis",
+        "title": "需求分析与规则拆解",
+        "goal_description": "梳理考勤业务规则：打卡记录字段（emp_id、打卡时间戳、类型）、迟到/早退弹性分钟阈值配置、跨零点打卡归属上班日期的判定规则（如夜班/跨日班次）、缺卡判定条件、月度出勤天数与加班时长汇总口径；输出规则清单与边界场景列表，作为后续设计与编码依据。",
         "required_tags": [
           "planning",
           "decomposition"
@@ -21,7 +21,7 @@
         ],
         "preferred_role": "PlannerAgent",
         "depends_on": [],
-        "extra_constraints": "所有核心类与函数必须定义在 solution.py 顶层，保证 from solution import AttendanceService 可直接导入；不编造具体测试代码。",
+        "extra_constraints": "明确跨零点归属规则与缺卡判定优先级，输出结构化规则说明文本",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
@@ -37,9 +37,9 @@
         "hitl_reason": null
       },
       {
-        "node_id": "design_api_model",
-        "title": "接口与数据模型设计",
-        "goal_description": "基于需求说明输出详细设计文档：1) AttendanceService 类的方法清单与签名（导入打卡记录、配置弹性阈值与班次规则、summarize_month(emp_id, year_month)->dict）；2) 打卡记录与班次规则的数据结构定义（字段名、类型、默认值）；3) summarize_month 返回 dict 的完整键名与取值语义（出勤天数、迟到次数、早退次数、缺卡次数、加班时长等）；4) 跨零点打卡归属上班日期的算法伪代码与边界条件（如 00:30 打卡归属前一工作日、跨月边界）；5) 缺卡判定规则与异常输入处理约定。",
+        "node_id": "node_design_api",
+        "title": "AttendanceService 接口与数据结构设计",
+        "goal_description": "设计 solution.py 中 AttendanceService 类的公共接口：构造函数（含弹性分钟阈值等可配参数）、导入打卡记录方法、迟到/早退判定方法、跨零点归属上班日期方法、缺卡标记方法、summarize_month(emp_id, year_month)->dict 的返回字段结构；输出接口签名文档与内部数据结构（打卡记录、日考勤结果、月度汇总）定义说明。",
         "required_tags": [
           "architecture",
           "api"
@@ -49,9 +49,9 @@
         ],
         "preferred_role": "DesignerAgent",
         "depends_on": [
-          "plan_requirements"
+          "node_requirements_analysis"
         ],
-        "extra_constraints": "字段命名统一 snake_case；时间处理使用标准库 datetime，不引入外部依赖；明确 year_month 格式（如 '2024-03'）与非法输入行为。",
+        "extra_constraints": "所有类与函数定义在 solution.py 顶层，支持 from solution import AttendanceService；字段命名 snake_case，兼容 Python 3.11\n【精确接口契约】交付 solution.py，顶层定义类 AttendanceService(work_start: str = '09:00', work_end: str = '18:00', flex_minutes: int = 15)。为消除时区歧义，本模块所有时间统一按 UTC 计算（datetime.fromtimestamp(ts, tz=timezone.utc)）。方法：\n- add_record(emp_id: str, ts: float) -> None：记录一次打卡时间戳。\n- summarize_month(emp_id: str, year_month: str) -> dict：year_month 形如 '2026-05'，返回 dict 含以下 5 个键（类型一致）：\n  `work_days` (int)、`late_count` (int)、`early_leave_count` (int)、`missing_days` (int)、`overtime_hours` (float，保留 2 位小数)。\n归属日期与判定规则：\n1. 归属上班日期：某次打卡的 UTC 小时 < 6（00:00~05:59 跨零点时段）归属前一自然日（UTC date - 1 天），其余归属当天 UTC date；只统计归属日期落在 year_month 内的记录。\n2. 同一员工同一归属日期的多次打卡按时间排序，最早为 first、最晚为 last：当天只有 1 次打卡记为缺卡 missing_days+1（不计入 work_days，不判迟到早退）；当天 >=2 次打卡计入 work_days+1。\n3. 迟到（>=2 次打卡时）：first 的 UTC 时间晚于 (work_start + flex_minutes 分钟) 则 late_count+1；等于边界不算迟到。\n4. 早退（>=2 次打卡时）：last 的 UTC 时间早于 work_end 则 early_leave_count+1。\n5. 加班时长（>=2 次打卡时）：last 距当天 work_end 的正向小时数累加（若 last 早于 work_end 则为 0），最终累加后 round(..., 2)。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
@@ -67,9 +67,9 @@
         "hitl_reason": null
       },
       {
-        "node_id": "code_core_attribution",
-        "title": "打卡导入与跨零点归属日期实现",
-        "goal_description": "在 solution.py 顶层实现 AttendanceService 的打卡记录导入与时间归属逻辑：解析并校验打卡记录（支持多种时间格式输入）、按班次规则将跨零点打卡归属到正确的上班日期、按员工与日期分组整理打卡序列。输出可被后续判定与汇总逻辑直接调用的内部数据结构。",
+        "node_id": "node_code_core",
+        "title": "核心考勤逻辑编码（solution.py 第一版）",
+        "goal_description": "在 solution.py 中实现 AttendanceService 核心：打卡记录导入与校验、迟到/早退判定（弹性分钟阈值可配）、跨零点打卡归属上班日期计算、缺卡标记；输出完整可导入的 solution.py 第一版。",
         "required_tags": [
           "python",
           "coding"
@@ -79,9 +79,9 @@
         ],
         "preferred_role": "CoderAgent",
         "depends_on": [
-          "design_api_model"
+          "node_design_api"
         ],
-        "extra_constraints": "仅使用 Python 标准库；跨零点归属逻辑需覆盖 00:00-06:00 区间打卡与跨月边界；代码需有清晰注释说明归属规则。",
+        "extra_constraints": "入口文件固定为 solution.py，类与函数定义在顶层；不得硬编码阈值，须通过构造参数配置\n【精确接口契约】交付 solution.py，顶层定义类 AttendanceService(work_start: str = '09:00', work_end: str = '18:00', flex_minutes: int = 15)。为消除时区歧义，本模块所有时间统一按 UTC 计算（datetime.fromtimestamp(ts, tz=timezone.utc)）。方法：\n- add_record(emp_id: str, ts: float) -> None：记录一次打卡时间戳。\n- summarize_month(emp_id: str, year_month: str) -> dict：year_month 形如 '2026-05'，返回 dict 含以下 5 个键（类型一致）：\n  `work_days` (int)、`late_count` (int)、`early_leave_count` (int)、`missing_days` (int)、`overtime_hours` (float，保留 2 位小数)。\n归属日期与判定规则：\n1. 归属上班日期：某次打卡的 UTC 小时 < 6（00:00~05:59 跨零点时段）归属前一自然日（UTC date - 1 天），其余归属当天 UTC date；只统计归属日期落在 year_month 内的记录。\n2. 同一员工同一归属日期的多次打卡按时间排序，最早为 first、最晚为 last：当天只有 1 次打卡记为缺卡 missing_days+1（不计入 work_days，不判迟到早退）；当天 >=2 次打卡计入 work_days+1。\n3. 迟到（>=2 次打卡时）：first 的 UTC 时间晚于 (work_start + flex_minutes 分钟) 则 late_count+1；等于边界不算迟到。\n4. 早退（>=2 次打卡时）：last 的 UTC 时间早于 work_end 则 early_leave_count+1。\n5. 加班时长（>=2 次打卡时）：last 距当天 work_end 的正向小时数累加（若 last 早于 work_end 则为 0），最终累加后 round(..., 2)。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
@@ -97,9 +97,9 @@
         "hitl_reason": null
       },
       {
-        "node_id": "code_rules_judgement",
-        "title": "迟到早退判定与缺卡标记实现",
-        "goal_description": "在 solution.py 顶层实现班次规则配置（上班时间、下班时间、弹性分钟阈值可配）与判定逻辑：根据归属上班日期的打卡序列判定迟到、早退（阈值内不计）、正常出勤，并标记缺卡（缺上班卡/缺下班卡/全天缺卡）。阈值需支持运行时配置与默认值。",
+        "node_id": "node_code_summary",
+        "title": "月度汇总与多规则整合编码（solution.py 完整版）",
+        "goal_description": "在 node_code_core 产出的 solution.py 基础上完善并输出完整入口文件：实现 summarize_month(emp_id, year_month)->dict，正确汇总月度出勤天数、迟到/早退次数、缺卡次数、加班时长，处理多规则叠加（跨零点归属、弹性阈值、缺卡）与 year_month 边界（跨月打卡归属、非法月份校验）。",
         "required_tags": [
           "python",
           "coding"
@@ -110,9 +110,9 @@
         ],
         "preferred_role": "CoderAgent",
         "depends_on": [
-          "design_api_model"
+          "node_code_core"
         ],
-        "extra_constraints": "弹性阈值边界（恰好等于阈值）需明确定义为不迟到/不早退；缺卡判定需与跨零点归属结果一致。",
+        "extra_constraints": "必须输出完整 solution.py（包含上游全部功能），不得只输出增量片段；summarize_month 返回 dict 字段与设计文档一致\n【精确接口契约】交付 solution.py，顶层定义类 AttendanceService(work_start: str = '09:00', work_end: str = '18:00', flex_minutes: int = 15)。为消除时区歧义，本模块所有时间统一按 UTC 计算（datetime.fromtimestamp(ts, tz=timezone.utc)）。方法：\n- add_record(emp_id: str, ts: float) -> None：记录一次打卡时间戳。\n- summarize_month(emp_id: str, year_month: str) -> dict：year_month 形如 '2026-05'，返回 dict 含以下 5 个键（类型一致）：\n  `work_days` (int)、`late_count` (int)、`early_leave_count` (int)、`missing_days` (int)、`overtime_hours` (float，保留 2 位小数)。\n归属日期与判定规则：\n1. 归属上班日期：某次打卡的 UTC 小时 < 6（00:00~05:59 跨零点时段）归属前一自然日（UTC date - 1 天），其余归属当天 UTC date；只统计归属日期落在 year_month 内的记录。\n2. 同一员工同一归属日期的多次打卡按时间排序，最早为 first、最晚为 last：当天只有 1 次打卡记为缺卡 missing_days+1（不计入 work_days，不判迟到早退）；当天 >=2 次打卡计入 work_days+1。\n3. 迟到（>=2 次打卡时）：first 的 UTC 时间晚于 (work_start + flex_minutes 分钟) 则 late_count+1；等于边界不算迟到。\n4. 早退（>=2 次打卡时）：last 的 UTC 时间早于 work_end 则 early_leave_count+1。\n5. 加班时长（>=2 次打卡时）：last 距当天 work_end 的正向小时数累加（若 last 早于 work_end 则为 0），最终累加后 round(..., 2)。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
@@ -128,53 +128,23 @@
         "hitl_reason": null
       },
       {
-        "node_id": "code_monthly_summary",
-        "title": "月度汇总 summarize_month 实现",
-        "goal_description": "在 solution.py 顶层实现 summarize_month(emp_id, year_month)->dict：聚合指定员工在指定月份的出勤天数、迟到次数、早退次数、缺卡次数、加班时长（分钟或小时，按设计约定），正确处理跨零点打卡归属到上班日期后落入目标月份的记录，以及月份内无记录、非法 year_month 等情形。",
-        "required_tags": [
-          "python",
-          "coding"
-        ],
-        "aux_tags": [
-          "algorithm"
-        ],
-        "preferred_role": "CoderAgent",
-        "depends_on": [
-          "code_core_attribution",
-          "code_rules_judgement"
-        ],
-        "extra_constraints": "返回 dict 的键名必须与设计文档完全一致；跨月归属的记录按上班日期计入对应月份。",
-        "manual_agent_id": null,
-        "model_tier": "main",
-        "max_retries": 3,
-        "retry_count": 0,
-        "timeout_sec": 180,
-        "status": "PENDING",
-        "context_version": 1,
-        "row_version": 1,
-        "assigned_agent_id": null,
-        "critic_score": null,
-        "blocked_by_hitl": false,
-        "output_ref": null,
-        "hitl_reason": null
-      },
-      {
-        "node_id": "test_validation",
-        "title": "边界单元测试与验收验证",
-        "goal_description": "编写并运行 pytest 测试，覆盖：跨零点打卡归属上班日期（含跨月边界）、弹性阈值边界（恰好等于阈值、超出 1 分钟）、缺卡场景（缺上班卡/缺下班卡/全天缺卡）、多规则组合下的月度汇总正确性、空数据与非法输入。在沙箱运行测试并给出客观验收结论与缺陷定位。（涉及核心代码文件 solution.py）",
+        "node_id": "node_test_unit",
+        "title": "边界单元测试与 pytest 验证",
+        "goal_description": "编写 pytest 测试用例覆盖：跨零点打卡归属上班日期、缺卡标记、弹性分钟阈值边界（恰好等于阈值/超出一分钟）、早退判定、月度出勤天数与加班时长汇总、多规则叠加场景、非法输入与空数据；在沙箱运行 pytest 并给出客观验收结论与缺陷定位。",
         "required_tags": [
           "testing",
           "edge-case"
         ],
         "aux_tags": [
-          "debug",
-          "python"
+          "python",
+          "debug"
         ],
         "preferred_role": "TesterAgent",
         "depends_on": [
-          "code_monthly_summary"
+          "node_code_summary",
+          "node_code_core"
         ],
-        "extra_constraints": "测试文件独立于 solution.py，通过 from solution import AttendanceService 导入；发现缺陷需给出最小复现与定位说明。",
+        "extra_constraints": "测试通过 from solution import AttendanceService 导入；覆盖跨零点、缺卡、多规则汇总三类重点场景\n【精确接口契约】交付 solution.py，顶层定义类 AttendanceService(work_start: str = '09:00', work_end: str = '18:00', flex_minutes: int = 15)。为消除时区歧义，本模块所有时间统一按 UTC 计算（datetime.fromtimestamp(ts, tz=timezone.utc)）。方法：\n- add_record(emp_id: str, ts: float) -> None：记录一次打卡时间戳。\n- summarize_month(emp_id: str, year_month: str) -> dict：year_month 形如 '2026-05'，返回 dict 含以下 5 个键（类型一致）：\n  `work_days` (int)、`late_count` (int)、`early_leave_count` (int)、`missing_days` (int)、`overtime_hours` (float，保留 2 位小数)。\n归属日期与判定规则：\n1. 归属上班日期：某次打卡的 UTC 小时 < 6（00:00~05:59 跨零点时段）归属前一自然日（UTC date - 1 天），其余归属当天 UTC date；只统计归属日期落在 year_month 内的记录。\n2. 同一员工同一归属日期的多次打卡按时间排序，最早为 first、最晚为 last：当天只有 1 次打卡记为缺卡 missing_days+1（不计入 work_days，不判迟到早退）；当天 >=2 次打卡计入 work_days+1。\n3. 迟到（>=2 次打卡时）：first 的 UTC 时间晚于 (work_start + flex_minutes 分钟) 则 late_count+1；等于边界不算迟到。\n4. 早退（>=2 次打卡时）：last 的 UTC 时间早于 work_end 则 early_leave_count+1。\n5. 加班时长（>=2 次打卡时）：last 距当天 work_end 的正向小时数累加（若 last 早于 work_end 则为 0），最终累加后 round(..., 2)。",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,
@@ -190,9 +160,9 @@
         "hitl_reason": null
       },
       {
-        "node_id": "review_and_docs",
+        "node_id": "node_review_doc",
         "title": "代码审查与工程文档汇总",
-        "goal_description": "审查 solution.py 的代码质量与安全规范（无硬编码密钥、无危险输入处理、异常处理完备、命名与注释规范），核对实现与设计文档的一致性，并撰写 README 说明模块用法、配置项、summarize_month 返回字段含义与已知限制。",
+        "goal_description": "审查 solution.py 的代码质量与安全规范（无硬编码密钥、无注入风险、异常处理完备、时间处理无时区歧义），核对接口与设计文档一致性，撰写 README 说明（类与方法用法、配置项、summarize_month 返回字段示例、测试运行方式）并汇总验收结论。",
         "required_tags": [
           "review",
           "markdown"
@@ -203,9 +173,9 @@
         ],
         "preferred_role": "DocReviewerAgent",
         "depends_on": [
-          "test_validation"
+          "node_test_unit"
         ],
-        "extra_constraints": "审查结论需明确列出通过项与遗留风险；文档中示例代码必须可直接运行。",
+        "extra_constraints": "输出 Markdown 格式工程报告，包含测试结论与遗留风险清单",
         "manual_agent_id": null,
         "model_tier": "main",
         "max_retries": 3,

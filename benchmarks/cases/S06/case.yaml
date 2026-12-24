@@ -1,0 +1,48 @@
+id: S06
+case_id: S06
+title: 金额与中文大写转换
+level: easy
+level_label: 简单
+kind: module
+requirement: 实现浮点/Decimal 金额（精确到分，处理四舍五入与负数边界）转中文财务大写字符串
+preferred_role_hints:
+- python
+- coding
+- algorithm
+expected_file: solution.py
+expected_signature: solution.py
+contract_prompt: '交付 solution.py，顶层定义函数 amount_to_chinese_upper(amount) -> str，支持
+  int、float、Decimal、str 输入。精确到分：先用 Decimal(str(amount)) 按 ROUND_HALF_UP 四舍五入到 0.01，再转换。返回格式严格遵守以下财务规范：
+
+  - 前缀为 `人民币`，负数在人民币前加 `负`（如 `负人民币壹拾元整`）；绝对值四舍五入后为 0 时返回 `人民币零元整`。
+
+  - 数字映射：零壹贰叁肆伍陆柒捌玖；单位：拾佰仟（万位用 `万` 分隔，亿位用 `亿` 分隔，万亿级如 9999亿 按 `亿` 组合）。
+
+  - 整段内连续零只读一个 `零`；万段与亿段之间若高位段未满千位（即万段或个段存在非零且小于 1000）需补一个 `零`（标准四位分组读法）。
+
+  - 整数部分末尾加 `元`；若角分全为 0，末尾加 `整`；若分非 0 而角为 0，角位写 `零`；小数部分不加 `整`。
+
+  - 当整数部分为 0 而小数非 0 时省略 `零元` 直接写角分。
+
+  精确格式示例（必须严格一致）：0 -> `人民币零元整`；10 -> `人民币壹拾元整`；100000 -> `人民币壹拾万元整`；100010000 -> `人民币壹亿零壹万元整`；100000001
+  -> `人民币壹亿零壹元整`；1.05 -> `人民币壹元零伍分`；1.5 -> `人民币壹元伍角`；0.05 -> `人民币伍分`；0.5 -> `人民币伍角`；-12.34
+  -> `负人民币壹拾贰元叁角肆分`。'
+score_threshold: 0.85
+score_weights:
+  pytest: 0.5
+  acceptance: 0.3
+  static: 0.2
+success_rule: CaseScore >= 0.85 and PytestPassRate > 0
+test_focus: 密封 pytest（test_case.py）+ 非 pytest 验收点（checks.py）+ AST 静态规则
+acceptance_rules:
+- type: entry_file
+  path: solution.py
+  min_bytes: 150
+- type: schema_tokens
+  name: 包含财务大写数字字符集
+  tokens:
+  - 壹
+  - 贰
+  - 叁
+  - 陆
+  - 玖
