@@ -320,3 +320,20 @@ def test_plot_results_generate_and_verify_from_csv(tmp_path: Path):
     assert (tmp_path / "table_3_main_results.md").exists()
     report = json.loads((tmp_path / "verify_report.json").read_text(encoding="utf-8"))
     assert report["ok"] and report["checked"] > 0
+
+
+def test_slot_namespace_isolation(monkeypatch):
+    """Parallel benchmark workers must use disjoint Redis slot/heartbeat keys."""
+    from app.scheduler import slot_lock
+
+    monkeypatch.delenv("MASCHEDULER_SLOT_NS", raising=False)
+    prod_slot = slot_lock.slot_key("CoderAgent-1")
+    prod_hb = slot_lock.hb_key("CoderAgent-1")
+    assert prod_slot == "agent:slots:CoderAgent-1"
+    assert prod_hb == "agent:hb:CoderAgent-1"
+
+    monkeypatch.setenv("MASCHEDULER_SLOT_NS", "w2")
+    assert slot_lock.slot_key("CoderAgent-1") == "agent:slots:w2:CoderAgent-1"
+    assert slot_lock.hb_key("CoderAgent-1") == "agent:hb:w2:CoderAgent-1"
+    assert slot_lock.slot_key("CoderAgent-1") != prod_slot
+    assert slot_lock.hb_key("CoderAgent-1") != prod_hb
