@@ -914,6 +914,109 @@ async def run_cache_special(ctx: EngineContext, batch_id: str, out_dir: Path, ca
 # =============================================================================
 
 
+async def run_worker_farm(args: argparse.Namespace, out_dir: Path, settings: Any) -> None:
+    """Run isolated worker processes, each with its own Redis slot namespace.
+
+    Every worker still runs a full exclusive 6-agent instance pool (top-level
+    concurrency=1), so makespan / busy ratio / Jain fairness stay comparable to
+    a standalone run while wall-clock throughput scales with --workers.
+    Shard CSVs use a leading underscore so plot_results.py never double-counts.
+    """
+    batch_id = args.batch_id or f"step5_{args.suite}"
+    csv_path = out_dir / f"{batch_id}.csv"
+    journal_path = out_dir / f"{batch_id}.journal.jsonl"
+    suites = ["pilot", "main", "ablation", "sensitivity"] if args.suite == "all" else [
+        s for s in [args.suite] if s != "special"
+    ]
+    raw: list[RunSpec] = []
+    for s in suites:
+        raw.extend(
+            build_ordered_suite_specs(
+                s,
+                policies=parse_csv_arg(args.policies) if s in ("main", "pilot") else None,
+                case_ids=parse_csv_arg(args.cases) if args.cases else None,
+                repeat=args.repeat,
+            )
+        )
+    ordered = interleave_specs(raw, shuffle_seed=args.shuffle_seed)
+    completed = {} if args.no_resume else load_completed_rows(csv_path, journal_path)
+    todo = filter_pending_specs(ordered, completed, resume=not args.no_resume)
+    n = max(1, int(args.workers))
+    print(
+        f"[run_all] worker_farm: workers={n} planned={len(ordered)} already_done={len(ordered) - len(todo)} to_run={len(todo)}",
+        flush=True,
+    )
+    if not todo:
+        return
+
+    # Round-robin shard assignment keeps every policy/case balanced across workers
+    shards: list[list[RunSpec]] = [[] for _ in range(n)]
+    for idx, spec in enumerate(todo):
+        shards[idx % n].append(spec)
+
+    procs: list[asyncio.subprocess.Process] = []
+    for i, shard in enumerate(shards):
+        if not shard:
+            continue
+        cmd = [
+            sys.executable, str(Path(__file__).resolve()),
+            "--suite", args.suite, "--batch-id", batch_id,
+            "--concurrency", "1",
+            "--inner-max-concurrency", str(args.inner_max_concurrency),
+            "--job-timeout-sec", str(args.job_timeout_sec),
+            "--shuffle-seed", str(args.shuffle_seed),
+            "--shard-index", str(i), "--shard-count", str(n),
+            "--skip-special",
+        ]
+        if args.policies:
+            cmd += ["--policies", args.policies]
+        if args.cases:
+            cmd += ["--cases", args.cases]
+        if args.repeat is not None:
+            cmd += ["--repeat", str(args.repeat)]
+        if args.max_retries is not None:
+            cmd += ["--max-retries", str(args.max_retries)]
+        if args.max_cost_yuan is not None:
+            cmd += ["--max-cost-yuan", str(args.max_cost_yuan)]
+        if args.daily_max_tokens:
+            cmd += ["--daily-max-tokens", str(max(1, args.daily_max_tokens // n))]
+        if args.no_resume:
+            cmd.append("--no-resume")
+        if not args.reset_reputation:
+            cmd.append("--no-reset-reputation")
+        env = os.environ.copy()
+        env["MASCHEDULER_SLOT_NS"] = f"w{i}"
+        procs.append(await asyncio.create_subprocess_exec(*cmd, env=env))
+        print(f"[run_all] worker {i} started pid={procs[-1].pid} assigned={len(shard)} specs", flush=True)
+
+    codes = await asyncio.gather(*(p.wait() for p in procs))
+    print(f"[run_all] worker_farm exit codes={list(codes)}", flush=True)
+
+    merged = {} if args.no_resume else load_completed_rows(csv_path, journal_path)
+    for i in range(n):
+        sj = out_dir / f"_{batch_id}_w{i}.journal.jsonl"
+        sc = out_dir / f"_{batch_id}_w{i}.csv"
+        if sj.exists():
+            for line in sj.read_text(encoding="utf-8").splitlines():
+                if line.strip():
+                    try:
+                        row = json.loads(line)
+                        key = (row.get("policy"), row.get("config_tag"), row.get("case_id"), int(row.get("repeat_idx", 0)))
+                        merged[key] = row
+                    except Exception:
+                        pass
+        elif sc.exists():
+            for row in csv.DictReader(sc.open(encoding="utf-8-sig")):
+                key = (row.get("policy"), row.get("config_tag"), row.get("case_id"), int(row.get("repeat_idx", 0)))
+                merged[key] = row
+    if merged:
+        write_csv_overwrite(csv_path, merged)
+        with journal_path.open("w", encoding="utf-8") as f:
+            for row in merged.values():
+                f.write(json.dumps(row, ensure_ascii=False) + "\n")
+        print(f"[run_all] worker_farm merged {len(merged)} rows -> {csv_path}", flush=True)
+
+
 async def run_unattended(args: argparse.Namespace) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     out_dir = RESULTS_DIR
@@ -921,6 +1024,9 @@ async def run_unattended(args: argparse.Namespace) -> int:
     batch_id = args.batch_id or f"step5_{args.suite}"
 
     settings = get_settings()
+    if args.workers > 1 and args.shard_count <= 1:
+        await run_worker_farm(args, out_dir, settings)
+        args.workers = 1
     max_cost = args.max_cost_yuan if args.max_cost_yuan is not None else float(settings.max_batch_cost_yuan)
     max_tokens = args.daily_max_tokens
 
@@ -946,8 +1052,12 @@ async def run_unattended(args: argparse.Namespace) -> int:
         # Not in main thread (e.g. unit test) -> skip signal registration
         prev_handler = None
 
-    csv_path = out_dir / f"{batch_id}.csv"
-    journal_path = out_dir / f"{batch_id}.journal.jsonl"
+    if args.shard_count and args.shard_count > 1:
+        csv_path = out_dir / f"_{batch_id}_w{args.shard_index}.csv"
+        journal_path = out_dir / f"_{batch_id}_w{args.shard_index}.journal.jsonl"
+    else:
+        csv_path = out_dir / f"{batch_id}.csv"
+        journal_path = out_dir / f"{batch_id}.journal.jsonl"
 
     try:
         # Run special suites separately when requested explicitly (or at end of --suite all)
@@ -972,6 +1082,8 @@ async def run_unattended(args: argparse.Namespace) -> int:
                 if args.no_resume:
                     completed = {}
                 todo = filter_pending_specs(ordered, completed, resume=not args.no_resume)
+                if args.shard_count and args.shard_count > 1:
+                    todo = [s for idx, s in enumerate(todo) if idx % args.shard_count == args.shard_index]
 
                 total_planned = len(ordered)
                 done_before = total_planned - len(todo)
@@ -1086,7 +1198,7 @@ async def run_unattended(args: argparse.Namespace) -> int:
                 else:
                     print(f"[run_all] All non-special runs finished! CSV -> {csv_path}", flush=True)
 
-            if run_special and not stop_event.is_set():
+            if run_special and not stop_event.is_set() and not (args.shard_count and args.shard_count > 1):
                 print("[run_all] Starting special suite (HITL resume comparison + cache on/off)...", flush=True)
                 try:
                     await run_hitl_special(ctx, batch_id, out_dir)
@@ -1103,7 +1215,7 @@ async def run_unattended(args: argparse.Namespace) -> int:
                     except (Exception, SystemExit) as exc:
                         logger.exception("Cache special failed: %s", exc)
 
-        if args.generate_plots and not stop_event.is_set():
+        if args.generate_plots and not stop_event.is_set() and not (args.shard_count and args.shard_count > 1):
             try:
                 import plot_results
 
@@ -1126,6 +1238,9 @@ def build_arg_parser() -> argparse.ArgumentParser:
     p.add_argument("--cases", default=None, help="Comma list e.g. S01,M01,C01 (overrides suite default case list)")
     p.add_argument("--repeat", type=int, default=None, help="Repeat count (defaults: pilot=1, main=3, ablation=3, sensitivity=1)")
     p.add_argument("--concurrency", type=int, default=1, help="Concurrent top-level runs (default 1 = exclusive instance pool for clean makespan/Jain)")
+    p.add_argument("--workers", type=int, default=1, help="Isolated worker processes (each owns an exclusive pool via its own Redis slot namespace)")
+    p.add_argument("--shard-index", type=int, default=0, help=argparse.SUPPRESS)
+    p.add_argument("--shard-count", type=int, default=1, help=argparse.SUPPRESS)
     p.add_argument("--inner-max-concurrency", type=int, default=4, help="Max concurrent DAG nodes inside one job (default 4)")
     p.add_argument("--max-retries", type=int, default=None, help="Per-node business retry limit (default settings.max_retries=3)")
     p.add_argument("--job-timeout-sec", type=float, default=1800.0, help="Per-run timeout in seconds (default 1800)")

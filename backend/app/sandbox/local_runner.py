@@ -112,4 +112,5 @@ class LocalSandboxRunner:
                 pytest_args=pytest_args or [],
             )
         finally:
-            shutil.rmtree(workdir, ignore_errors=True)
+            # Preserve unique workdir; see DockerSandboxRunner.run for rationale.
+            pass

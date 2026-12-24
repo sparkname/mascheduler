@@ -67,12 +67,21 @@ return redis.call('DEL', KEYS[1])
 """
 
 
+def _slot_namespace() -> str:
+    """Optional namespace for isolated benchmark workers (empty = production keys)."""
+    import os
+
+    return os.environ.get("MASCHEDULER_SLOT_NS", "").strip()
+
+
 def slot_key(agent_id: str) -> str:
-    return f"agent:slots:{agent_id}"
+    ns = _slot_namespace()
+    return f"agent:slots:{ns}:{agent_id}" if ns else f"agent:slots:{agent_id}"
 
 
 def hb_key(agent_id: str) -> str:
-    return f"agent:hb:{agent_id}"
+    ns = _slot_namespace()
+    return f"agent:hb:{ns}:{agent_id}" if ns else f"agent:hb:{agent_id}"
 
 
 class SlotManager:
