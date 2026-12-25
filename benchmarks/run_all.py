@@ -928,7 +928,7 @@ async def run_worker_farm(args: argparse.Namespace, out_dir: Path, settings: Any
     batch_id = args.batch_id or f"step5_{args.suite}"
     csv_path = out_dir / f"{batch_id}.csv"
     journal_path = out_dir / f"{batch_id}.journal.jsonl"
-    suites = ["pilot", "main", "ablation", "sensitivity"] if args.suite == "all" else [
+    suites = ["main", "ablation", "sensitivity"] if args.suite == "all" else [
         s for s in [args.suite] if s != "special"
     ]
     raw: list[RunSpec] = []
@@ -981,9 +981,14 @@ async def run_worker_farm(args: argparse.Namespace, out_dir: Path, settings: Any
     for i, shard in enumerate(shards):
         if not shard:
             continue
+        spec_file = out_dir / f"_{batch_id}_w{i}_specs.json"
+        spec_file.write_text(
+            json.dumps([s.__dict__ for s in shard], ensure_ascii=False), encoding="utf-8"
+        )
         cmd = [
             sys.executable, str(Path(__file__).resolve()),
             "--suite", args.suite, "--batch-id", batch_id,
+            "--spec-file", str(spec_file),
             "--concurrency", "1",
             "--inner-max-concurrency", str(args.inner_max_concurrency),
             "--job-timeout-sec", str(args.job_timeout_sec),
@@ -1083,30 +1088,44 @@ async def run_unattended(args: argparse.Namespace) -> int:
         journal_path = out_dir / f"{batch_id}.journal.jsonl"
 
     try:
-        # Run special suites separately when requested explicitly (or at end of --suite all)
-        suites_to_run = ["pilot", "main", "ablation", "sensitivity"] if args.suite == "all" else [args.suite]
+        # Run special suites separately when requested explicitly (or at end of --suite all).
+        # Pilot is a pre-experiment and must NOT be re-run as part of --suite all.
+        suites_to_run = ["main", "ablation", "sensitivity"] if args.suite == "all" else [args.suite]
         non_special = [s for s in suites_to_run if s != "special"]
         run_special = args.suite == "special" or (args.suite == "all" and not args.skip_special)
 
         async with EngineContext(settings, reset_reputation=args.reset_reputation) as ctx:
             if non_special:
-                raw_specs: list[RunSpec] = []
-                for s in non_special:
-                    raw_specs.extend(
-                        build_ordered_suite_specs(
-                            s,
-                            policies=parse_csv_arg(args.policies) if s in ("main", "pilot") else None,
-                            case_ids=parse_csv_arg(args.cases) if args.cases else None,
-                            repeat=args.repeat,
-                        )
-                    )
-                ordered = interleave_specs(raw_specs, shuffle_seed=args.shuffle_seed)
-                completed = load_completed_rows(csv_path, journal_path)
-                if args.no_resume:
+                if args.spec_file:
+                    ordered = [
+                        RunSpec(**s) for s in json.loads(Path(args.spec_file).read_text(encoding="utf-8"))
+                    ]
                     completed = {}
-                todo = filter_pending_specs(ordered, completed, resume=not args.no_resume)
-                if args.shard_count and args.shard_count > 1:
-                    todo = [s for idx, s in enumerate(todo) if idx % args.shard_count == args.shard_index]
+                    todo = ordered
+                    # Fresh shard journals per launch: resume is handled by parent via spec files.
+                    journal_path.write_text("", encoding="utf-8")
+                    total_planned = len(ordered)
+                    done_before = 0
+                else:
+                    raw_specs: list[RunSpec] = []
+                    for s in non_special:
+                        raw_specs.extend(
+                            build_ordered_suite_specs(
+                                s,
+                                policies=parse_csv_arg(args.policies) if s in ("main", "pilot") else None,
+                                case_ids=parse_csv_arg(args.cases) if args.cases else None,
+                                repeat=args.repeat,
+                            )
+                        )
+                    ordered = interleave_specs(raw_specs, shuffle_seed=args.shuffle_seed)
+                    completed = load_completed_rows(csv_path, journal_path)
+                    if args.no_resume:
+                        completed = {}
+                    todo = filter_pending_specs(ordered, completed, resume=not args.no_resume)
+                    if args.shard_count and args.shard_count > 1:
+                        todo = [s for idx, s in enumerate(todo) if idx % args.shard_count == args.shard_index]
+                    total_planned = len(ordered)
+                    done_before = total_planned - len(todo)
 
                 total_planned = len(ordered)
                 done_before = total_planned - len(todo)
@@ -1261,6 +1280,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     p.add_argument("--cases", default=None, help="Comma list e.g. S01,M01,C01 (overrides suite default case list)")
     p.add_argument("--repeat", type=int, default=None, help="Repeat count (defaults: pilot=1, main=3, ablation=3, sensitivity=1)")
     p.add_argument("--concurrency", type=int, default=1, help="Concurrent top-level runs (default 1 = exclusive instance pool for clean makespan/Jain)")
+    p.add_argument("--spec-file", default=None, help=argparse.SUPPRESS)
     p.add_argument("--workers", type=int, default=1, help="Isolated worker processes (each owns an exclusive pool via its own Redis slot namespace)")
     p.add_argument("--shard-index", type=int, default=0, help=argparse.SUPPRESS)
     p.add_argument("--shard-count", type=int, default=1, help=argparse.SUPPRESS)
