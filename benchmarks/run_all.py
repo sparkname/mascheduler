@@ -41,6 +41,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+# interval_json can legitimately exceed Python's default 128 KiB CSV field limit.
+csv.field_size_limit(16 * 1024 * 1024)
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 BACKEND_DIR = REPO_ROOT / "backend"
 BENCH_DIR = REPO_ROOT / "benchmarks"
@@ -940,6 +943,26 @@ async def run_worker_farm(args: argparse.Namespace, out_dir: Path, settings: Any
         )
     ordered = interleave_specs(raw, shuffle_seed=args.shuffle_seed)
     completed = {} if args.no_resume else load_completed_rows(csv_path, journal_path)
+    # Also recover shard journals left behind by an abrupt parent-process exit so
+    # resume never needs a manual merge step.
+    if not args.no_resume:
+        for i in range(max(1, int(args.workers))):
+            sj = out_dir / f"_{batch_id}_w{i}.journal.jsonl"
+            sc = out_dir / f"_{batch_id}_w{i}.csv"
+            if sj.exists():
+                for line in sj.read_text(encoding="utf-8").splitlines():
+                    if not line.strip():
+                        continue
+                    try:
+                        row = json.loads(line)
+                        key = (row.get("policy"), row.get("config_tag"), row.get("case_id"), int(row.get("repeat_idx", 0)))
+                        completed[key] = row
+                    except Exception:
+                        pass
+            elif sc.exists():
+                for row in csv.DictReader(sc.open(encoding="utf-8-sig")):
+                    key = (row.get("policy"), row.get("config_tag"), row.get("case_id"), int(row.get("repeat_idx", 0)))
+                    completed[key] = row
     todo = filter_pending_specs(ordered, completed, resume=not args.no_resume)
     n = max(1, int(args.workers))
     print(

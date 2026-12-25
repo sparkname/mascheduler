@@ -23,6 +23,8 @@ import sys
 from pathlib import Path
 from typing import Any, Callable
 
+csv.field_size_limit(16 * 1024 * 1024)
+
 import matplotlib
 
 matplotlib.use("Agg")
