@@ -448,6 +448,7 @@ def fig6_sensitivity(data: dict[str, Any], out_dir: Path) -> tuple[str, dict[str
         payload[key_name] = {"values": xs, "success_rate": sr, "makespan_sec": ms}
 
     fig.suptitle("Fig. 6  Parameter Sensitivity of theta and w_load", y=1.02)
+    fig.subplots_adjust(wspace=0.62)
     return save_fig(fig, "fig6_sensitivity", out_dir), payload
 
 

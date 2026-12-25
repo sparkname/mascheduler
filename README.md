@@ -12,7 +12,7 @@
   - HITL 闭环弹窗：失败原因 + 近 3 次重试摘要、修改 Prompt / 附加约束 / 接手 Agent 下拉（Auto 或指定实例）/ 高级项（模型档位、超时上限、强制下游重跑）、影响范围提示条；「仅保存不执行」「恢复执行」防连点与 409 冲突刷新；多挂起队列横幅与非打断通知；关闭弹窗或刷新后队列横幅仍可一键重开。
   - 右侧 Agent 面板：6 实例槽位与信誉、当前执行任务与时长、ECharts 完成量堆叠柱图与信誉折线、最近 20 条实时事件。
   - 底部策略对比控制台（`/` 与 `/benchmark` 均直达）：B1/B2/B3/Ours 多选 + A1~A4 消融预设，30 个基准用例（S01~S10 / M01~M10 / C01~C10）已全部用真实 Planner 预生成并冻结 DAG（`benchmarks/frozen_dags/`），跑批默认 `auto_hitl=false` + `cache_enabled=false`，3 秒轮询，四指标（成功率 / Makespan / 平均 Token / Jain 公平指数）并排柱状图 + 均值/标准差表 + 明细点击回放 + CSV 导出。注：第 4 步用例得分暂用运行时节点通过率代理（`score_mode=runtime_node_pass_proxy`），第 5 步将替换为密封终考 `CaseScore`。
-- [ ] 第 5 步：基准测试与论文实验出图（代码与自检已完成；Pilot 与全量实验正在按计划执行）
+- [x] 第 5 步：基准测试与论文实验出图（30 密封用例自检 30/30 满分、反例 30/30 被拒；全量 675 次非专项运行 + HITL/缓存专项完成；7 张 PNG+PDF 图与 Table 1–4 已生成，`plot_results --verify` 505/505 通过；论文初稿/定稿见 `thesis/`。注：前端 `/benchmark` 实时交互控制台为快速反馈使用 `runtime_node_pass_proxy` 代理分，论文与密封终考成绩一律以 `run_all.py` 离线密封终考 `CaseScore` 为准）
   - 密封终考：30 个用例的 `case.yaml` / `test_case.py` / `checks.py` / 参考解全部生成，`benchmarks/selfcheck_cases.py` 在断网 Docker 沙箱自检 **30/30 参考解满分 + 30/30 空壳反例全拒**。`contract_prompt` 公开注入 Designer/Coder/Tester，`test_case.py` 绝不进入运行时 Prompt。
   - `scorer.py`：`CaseScore = 0.50×PytestPassRate + 0.30×AcceptancePassRate + 0.20×StaticRuleScore`，`success = CaseScore≥0.85 且 PytestPassRate>0`；`run_metrics.py` 统计三段不重叠 Token（输入未命中/缓存命中/输出）、真实费用、Coder 双实例忙时 Jain 指数。
   - `benchmarks/run_all.py`：一条命令无人值守跑完 Pilot/主对比/消融/敏感性/HITL+缓存专项；冻结 DAG、交错执行、CSV+JSONL 双写断点续跑、成本/Token 熔断、Ctrl+C 优雅停止。
