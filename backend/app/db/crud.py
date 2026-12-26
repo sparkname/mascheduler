@@ -5,7 +5,7 @@ import json
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import (
@@ -59,6 +59,7 @@ async def save_execution_log(
     cost_yuan: float = 0.0,
     latency_ms: int = 0,
     envelope: dict | None = None,
+    commit: bool = True,
 ) -> ExecutionLog:
     usage = usage or TokenUsage()
     log = ExecutionLog(
@@ -79,14 +80,21 @@ async def save_execution_log(
     )
     db.add(log)
 
-    # 同步累计到顶层 Job 的 total_tokens 与 cost_yuan（若对应 Job 存在）
-    if job_id:
-        job = await db.get(Job, job_id)
-        if job is not None:
-            job.total_tokens = (job.total_tokens or 0) + usage.total_tokens
-            job.cost_yuan = round((job.cost_yuan or 0.0) + cost_yuan, 8)
+    # 原子累计到顶层 Job，避免并行节点读改写丢失更新
+    if job_id and (usage.total_tokens or cost_yuan):
+        await db.execute(
+            update(Job)
+            .where(Job.id == job_id)
+            .values(
+                total_tokens=Job.total_tokens + int(usage.total_tokens or 0),
+                cost_yuan=Job.cost_yuan + float(cost_yuan or 0.0),
+            )
+        )
 
-    await db.commit()
+    if commit:
+        await db.commit()
+    else:
+        await db.flush()
     return log
 
 

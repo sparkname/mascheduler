@@ -13,6 +13,7 @@ when an async session factory is provided.
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 from dataclasses import dataclass
 from typing import Any
@@ -62,6 +63,7 @@ class ReputationTracker:
         self.alpha = alpha if alpha is not None else self.settings.ewma_alpha
         self.init_rep = init_rep if init_rep is not None else self.settings.rep_init
         self._states: dict[str, RepState] = {}
+        self._locks: dict[str, asyncio.Lock] = {}
 
     def ensure(self, agent_id: str, role: str = "") -> RepState:
         st = self._states.get(agent_id)
@@ -110,27 +112,29 @@ class ReputationTracker:
         self, agent_id: str, role: str, q: float, *, success_delta: int = 0, fail_delta: int = 0
     ) -> float:
         q = max(0.0, min(1.0, float(q)))
-        st = self.ensure(agent_id, role)
-        st.reputation = self._ewma(st.reputation, q)
-        st.ewma_score = self._ewma(st.ewma_score, q)
-        st.success_cnt += success_delta
-        st.fail_cnt += fail_delta
+        lock = self._locks.setdefault(agent_id, asyncio.Lock())
+        async with lock:
+            st = self.ensure(agent_id, role)
+            st.reputation = self._ewma(st.reputation, q)
+            st.ewma_score = self._ewma(st.ewma_score, q)
+            st.success_cnt += success_delta
+            st.fail_cnt += fail_delta
 
-        if self.session_factory is not None:
-            try:
-                async with self.session_factory() as db:
-                    await upsert_reputation(
-                        db,
-                        agent_id=agent_id,
-                        role=st.role,
-                        reputation=st.reputation,
-                        ewma_score=st.ewma_score,
-                        success_cnt=st.success_cnt,
-                        fail_cnt=st.fail_cnt,
-                    )
-            except Exception as exc:
-                logger.warning("Failed to persist reputation for %s: %s", agent_id, exc)
-        return st.reputation
+            if self.session_factory is not None:
+                try:
+                    async with self.session_factory() as db:
+                        await upsert_reputation(
+                            db,
+                            agent_id=agent_id,
+                            role=st.role,
+                            reputation=st.reputation,
+                            ewma_score=st.ewma_score,
+                            success_cnt=st.success_cnt,
+                            fail_cnt=st.fail_cnt,
+                        )
+                except Exception as exc:
+                    logger.warning("Failed to persist reputation for %s: %s", agent_id, exc)
+            return st.reputation
 
     async def record_first_pass(
         self, agent_id: str, role: str, critic_score: float | None = None

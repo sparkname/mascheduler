@@ -55,7 +55,7 @@ class AppSettings(BaseSettings):
 
     # --- Storage ---
     database_url: str = "mysql+aiomysql://root:dev123456@127.0.0.1:3307/mscheduler"
-    redis_url: str = "redis://127.0.0.1:6379/0"
+    redis_url: str = "redis://:devredis123@127.0.0.1:6379/0"
 
     # --- Sandbox & behaviour toggles ---
     sandbox_mode: str = "docker"
@@ -63,6 +63,7 @@ class AppSettings(BaseSettings):
     inject_failure: bool = False
     cache_enabled: bool = True
     max_batch_cost_yuan: float = 120.0
+    resume_incomplete_jobs: bool = True
 
     # --- Algorithm parameters from config/settings.yaml (§1.5) ---
     w_cap: float = 0.40

@@ -245,8 +245,12 @@ class LLMClient:
                             **kwargs, timeout=timeout_sec
                         )
                     except APIStatusError as exc:
-                        # Retry 5xx even if SDK mapped to generic APIStatusError
-                        if 500 <= exc.status_code < 600:
+                        if exc.status_code in (401, 402):
+                            raise ConfigurationError(
+                                f"云端 API 拒绝访问（HTTP {exc.status_code}），请检查 Key 或账户余额后重试"
+                            ) from exc
+                        # Retry 429 / 5xx even if SDK mapped to generic APIStatusError
+                        if exc.status_code == 429 or 500 <= exc.status_code < 600:
                             raise InternalServerError(
                                 message=str(exc), response=exc.response, body=exc.body
                             ) from exc

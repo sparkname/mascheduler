@@ -114,6 +114,9 @@ class BenchmarkBatchManager:
         for cid in case_ids:
             get_case(cid)  # raises KeyError on unknown
 
+        if any(b.get("status") == "running" for b in self.batches.values()):
+            raise ValueError("已有策略对比批次在运行，请等待当前批次结束后再启动")
+
         repeat = max(1, min(int(params.get("repeat") or 1), 20))
         concurrency = max(1, min(int(params.get("concurrency") or 2), 8))
         clean = {

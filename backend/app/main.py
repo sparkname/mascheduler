@@ -26,6 +26,9 @@ FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     setup_logging("INFO")
+    import logging
+
+    logging.getLogger(__name__).info("MAS Scheduler starting")
     settings = get_settings()
     app.state.settings = settings
 
@@ -55,6 +58,13 @@ async def lifespan(app: FastAPI):
     )
     app.state.engine = scheduler
     await scheduler.start()
+    if settings.resume_incomplete_jobs:
+        try:
+            await scheduler.resume_incomplete_jobs()
+        except Exception as exc:
+            import logging
+
+            logging.getLogger(__name__).warning("Resume incomplete jobs failed: %s", exc)
 
     app.state.benchmark_manager = BenchmarkBatchManager(
         settings=settings,

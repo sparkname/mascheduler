@@ -20,6 +20,7 @@ dist/
 # Runtime artifacts & experiment outputs
 workspace/
 benchmarks/results/
+logs/
 *.log
 
 # Runtime agent artifacts & pytest caches

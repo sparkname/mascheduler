@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.agents.artifacts import ArtifactStore, format_upstream_context
 from app.core.config import AppSettings, get_settings
+from app.core.exceptions import ConfigurationError, SandboxUnavailableError
 from app.db.crud import save_execution_log
 from app.llm import json_repair
 from app.llm.deepseek_client import LLMClient, LLMResult
@@ -301,6 +302,8 @@ class BaseAgent:
                     model=model,
                     raw_content=raw_content,
                 )
+            except (ConfigurationError, SandboxUnavailableError):
+                raise
             except Exception as exc:
                 # L0 transport retries were already attempted inside LLMClient tenacity
                 result = AgentResult(

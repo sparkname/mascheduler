@@ -11,7 +11,14 @@ from app.scheduler.allocator import AgentInfo, Allocator
 from app.scheduler.slot_lock import SlotManager, SlotWatchdog, slot_key
 from app.schemas.dag import TaskNode
 
-REDIS_DB15_URL = "redis://127.0.0.1:6379/15"
+def _redis_db15_url() -> str:
+    base = get_settings().redis_url
+    if base.rstrip("/").endswith("/0"):
+        return base.rsplit("/", 1)[0] + "/15"
+    return base.rstrip("/") + "/15"
+
+
+REDIS_DB15_URL = _redis_db15_url()
 
 
 @pytest.fixture

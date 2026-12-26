@@ -193,9 +193,8 @@ async def finalize_suspend(
                 msg_type="CONTROL",
                 payload={"command": "SUSPEND", "reason": reason, "trigger": trigger},
             ).model_dump(),
+            commit=False,
         )
-        await db.commit()
-
         await db.commit()
 
     from app.scheduler.topology import aggregate_job_status
@@ -273,13 +272,23 @@ async def suspend_node(
             snap = row.snapshot_json or {}
         return {"node_id": node_id, "status": "WAITING_HUMAN", "snapshot": snap, "already_suspended": True}
 
+    # SUCCESS 允许人工重新挂起以便改 prompt / force_rerun_downstream（既有 HITL 闭环）。
+    # FAILED / SKIPPED 没有可恢复的成功产物，拒绝以免破坏批测终态。
+    if cur_status in (NodeStatus.FAILED.value, NodeStatus.SKIPPED.value):
+        raise HTTPException(status_code=409, detail=f"终态节点不能挂起: {cur_status}")
+
     if cur_status == NodeStatus.RUNNING.value and trigger == "manual" and engine is not None:
-        engine.request_cooperative_cancel(task_id, node_id, reason)
-        return {
-            "node_id": node_id,
-            "status": "CANCELLING",
-            "message": "已设置协作式取消标记，当前 LLM/沙箱调用返回后进入 WAITING_HUMAN",
-        }
+        live = False
+        if hasattr(engine, "has_live_node_task"):
+            live = bool(engine.has_live_node_task(task_id, node_id))
+        if live:
+            engine.request_cooperative_cancel(task_id, node_id, reason)
+            return {
+                "node_id": node_id,
+                "status": "CANCELLING",
+                "message": "已设置协作式取消标记，当前 LLM/沙箱调用返回后进入 WAITING_HUMAN",
+            }
+        # Process restart or dead coroutine: land suspend immediately.
 
     return await finalize_suspend(
         task_id=task_id,
@@ -418,6 +427,7 @@ async def resume_node(
                         "manual_agent_id": node.manual_agent_id,
                     },
                 ).model_dump(),
+                commit=False,
             )
 
             # Persist snapshot back onto row inside same transaction

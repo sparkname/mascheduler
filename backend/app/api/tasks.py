@@ -46,6 +46,17 @@ async def create_task(body: CreateTaskRequest, request: Request) -> CreateTaskRe
         "max_concurrency": body.max_concurrency or 8,
         "l2_enabled": True,
     }
+    if body.preset_dag is not None:
+        try:
+            dag = DagSpec.model_validate(body.preset_dag)
+            if not (1 <= len(dag.nodes) <= 20):
+                raise HTTPException(status_code=400, detail="preset_dag 节点数必须在 1~20")
+            analyze_dag(dag)
+        except HTTPException:
+            raise
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"preset_dag 非法: {exc}") from exc
+
     async with session_factory() as db:
         await create_job(
             db,

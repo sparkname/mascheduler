@@ -9,3 +9,5 @@ sys.path.insert(0, str(BACKEND_DIR))
 from dotenv import load_dotenv
 
 load_dotenv(BACKEND_DIR.parent / ".env")
+# pytest 启动 lifespan 时不要自动续跑库里遗留的真实任务，避免误消耗云端额度
+os.environ["RESUME_INCOMPLETE_JOBS"] = "false"

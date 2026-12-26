@@ -29,6 +29,13 @@ logger = logging.getLogger(__name__)
 SANDBOX_IMAGE = "mascheduler-sandbox:1.0"
 
 
+def _cleanup_workdir(workdir: Path) -> None:
+    try:
+        shutil.rmtree(workdir, ignore_errors=True)
+    except Exception as exc:  # pragma: no cover - best-effort cleanup
+        logger.warning("Failed to cleanup docker sandbox dir %s: %s", workdir, exc)
+
+
 class DockerSandboxRunner:
     mode = "docker"
 
@@ -180,8 +187,4 @@ class DockerSandboxRunner:
                 pytest_args=pytest_args or [],
             )
         finally:
-            # Deliberately keep the unique workdir instead of shutil.rmtree:
-            # long-lived benchmark processes perform thousands of sandbox runs and
-            # repeated deletions accumulate into the environment's bulk-delete guard.
-            # Each workdir is uniquely named and lives under gitignored workspace/.
-            pass
+            await asyncio.to_thread(_cleanup_workdir, workdir)

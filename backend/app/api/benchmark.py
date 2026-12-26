@@ -42,7 +42,9 @@ async def start_benchmark_run(body: BenchmarkRunRequest, request: Request) -> di
     except KeyError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        detail = str(exc)
+        status = 409 if "已有策略对比批次在运行" in detail else 400
+        raise HTTPException(status_code=status, detail=detail) from exc
 
 
 @router.get("/runs")

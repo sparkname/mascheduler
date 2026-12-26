@@ -285,6 +285,8 @@ onBeforeUnmount(() => {
           v-model="requirementText"
           size="large"
           placeholder="输入研发需求（如：实现一个支持并发扣减的秒杀库存模块），或选右侧预设后点启动…"
+          maxlength="4000"
+          show-word-limit
           clearable
           data-testid="requirement-input"
           @keyup.enter="launchTask"
@@ -522,7 +524,7 @@ onBeforeUnmount(() => {
               <div style="display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 12px">
                 <el-button
                   type="warning"
-                  @click="api.suspendNode(store.taskId, selectedNode.node_id, '用户在节点详情面板手动挂起').then(() => store.reconcileFromSnapshot())"
+                  @click="api.suspendNode(store.taskId, selectedNode.node_id, '用户在节点详情面板手动挂起').then(() => store.reconcileFromSnapshot()).catch((e: any) => ElMessage.error(`挂起失败：${e?.message || e}`))"
                 >
                   人工主动挂起该节点
                 </el-button>

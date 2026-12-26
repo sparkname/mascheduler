@@ -21,6 +21,39 @@ from app.sandbox.runner_utils import materialize_workdir
 
 logger = logging.getLogger(__name__)
 
+_SAFE_ENV_KEYS = {
+    "PATH",
+    "PATHEXT",
+    "SYSTEMROOT",
+    "WINDIR",
+    "COMSPEC",
+    "TEMP",
+    "TMP",
+    "TMPDIR",
+    "HOME",
+    "USERPROFILE",
+    "LANG",
+    "LC_ALL",
+    "PYTHONHOME",
+    "VIRTUAL_ENV",
+}
+
+
+def _sanitized_local_env(workdir: Path) -> dict[str, str]:
+    """Pass only process-needed variables so generated tests cannot read API keys."""
+    env = {k: v for k, v in os.environ.items() if k.upper() in _SAFE_ENV_KEYS}
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    env["PYTHONPATH"] = str(workdir.resolve())
+    env["PYTHONNOUSERSITE"] = "1"
+    return env
+
+
+def _cleanup_workdir(workdir: Path) -> None:
+    try:
+        shutil.rmtree(workdir, ignore_errors=True)
+    except Exception as exc:  # pragma: no cover - best-effort cleanup
+        logger.warning("Failed to cleanup local sandbox dir %s: %s", workdir, exc)
+
 
 class LocalSandboxRunner:
     mode = "local"
@@ -49,9 +82,7 @@ class LocalSandboxRunner:
             "no:cacheprovider",
             *pytest_args,
         ]
-        env = dict(os.environ)
-        env["PYTHONDONTWRITEBYTECODE"] = "1"
-        env["PYTHONPATH"] = str(workdir.resolve())
+        env = _sanitized_local_env(workdir)
 
         t0 = time.perf_counter()
         proc = await asyncio.create_subprocess_exec(
@@ -112,5 +143,4 @@ class LocalSandboxRunner:
                 pytest_args=pytest_args or [],
             )
         finally:
-            # Preserve unique workdir; see DockerSandboxRunner.run for rationale.
-            pass
+            await asyncio.to_thread(_cleanup_workdir, workdir)

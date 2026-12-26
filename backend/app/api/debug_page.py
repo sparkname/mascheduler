@@ -130,8 +130,15 @@ async function refreshSnapshot() {
   for (const n of d.nodes) {
     const div = document.createElement('div');
     div.className = `node ${n.status}`;
-    div.innerHTML = `<b>${n.node_id} · ${n.title}</b><small>状态：${n.status}${n.blocked_by_hitl?'（被上游挂起阻塞）':''}</small>` +
-      `<small>Agent：${n.assigned_agent_id || '-'}｜重试：${n.retry_count}｜执行次数：${n.run_count}</small>`;
+    const title = document.createElement('b');
+    title.textContent = `${n.node_id} · ${n.title}`;
+    const st = document.createElement('small');
+    st.textContent = `状态：${n.status}${n.blocked_by_hitl ? '（被上游挂起阻塞）' : ''}`;
+    const ag = document.createElement('small');
+    ag.textContent = `Agent：${n.assigned_agent_id || '-'}｜重试：${n.retry_count}｜执行次数：${n.run_count}`;
+    div.appendChild(title);
+    div.appendChild(st);
+    div.appendChild(ag);
     wrap.appendChild(div);
   }
 }

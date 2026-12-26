@@ -28,7 +28,13 @@ from app.agents.catalog import default_agent_specs, normalize_role_name
 from app.agents.fault import get_fault
 from app.agents.roles import build_agent_instance
 from app.core.config import AppSettings, get_settings
-from app.core.exceptions import CapabilityGapError, ManualAgentUnavailable, NoAvailableAgent
+from app.core.exceptions import (
+    CapabilityGapError,
+    ConfigurationError,
+    ManualAgentUnavailable,
+    NoAvailableAgent,
+    SandboxUnavailableError,
+)
 from app.db.crud import create_job, save_execution_log
 from app.db.models import Job, TaskNodeRow
 from app.db.node_repo import load_nodes, load_upstream_outputs, upsert_node_state
@@ -41,6 +47,7 @@ from app.scheduler.allocator import AgentInfo, Allocator, build_agent_pool
 from app.scheduler.cache import ResultCache
 from app.scheduler.planner import Planner
 from app.scheduler.policy import DegradationAction, FailureKind, decide_degradation
+from app.scheduler.recovery import rebuild_runtime_from_mysql
 from app.scheduler.reputation import ReputationTracker
 from app.scheduler.slot_lock import SlotManager, SlotWatchdog
 from app.scheduler.topology import (
@@ -79,6 +86,7 @@ class JobRuntime:
     initialized: bool = False
     last_agg_status: str = ""
     t0_monotonic: float = field(default_factory=time.monotonic)
+    fatal_error: str = ""
 
 
 class SchedulerEngine:
@@ -111,6 +119,8 @@ class SchedulerEngine:
         self._pool_template: list[AgentInfo] = build_agent_pool(self.rep_tracker)
         self._hb_task: asyncio.Task[None] | None = None
         self._stop_event = asyncio.Event()
+        self._redis_ok = True
+        self._recovered_tokens: dict[str, list[str]] = {}
 
     async def start(self) -> None:
         """Start watchdog, reputation cache load and instance heartbeat loop."""
@@ -120,6 +130,12 @@ class SchedulerEngine:
         except Exception as exc:
             logger.warning("Load reputation from DB failed: %s", exc)
         self.watchdog.start()
+        # Previous process is gone: leftover slot tokens would otherwise block dispatch until lease expiry.
+        for aid, _spec in default_agent_specs():
+            try:
+                await self.slot_manager.clear(aid)
+            except Exception as exc:
+                logger.warning("Clear stale slots for %s failed: %s", aid, exc)
         self._hb_task = asyncio.create_task(self._heartbeat_loop(), name="agent-heartbeats")
 
     async def stop(self) -> None:
@@ -144,15 +160,61 @@ class SchedulerEngine:
 
     async def _heartbeat_loop(self) -> None:
         while not self._stop_event.is_set():
+            try:
+                await self.redis.ping()
+                if not self._redis_ok:
+                    await self._rebuild_slots_after_redis_reconnect()
+                    self._redis_ok = True
+            except Exception as exc:
+                self._redis_ok = False
+                logger.warning("Redis heartbeat ping failed: %s", exc)
             for aid, _spec in default_agent_specs():
                 try:
                     await self.slot_manager.heartbeat(aid, ttl_sec=15)
-                except Exception:
-                    pass
+                except Exception as exc:
+                    logger.warning("Agent heartbeat failed for %s: %s", aid, exc)
             try:
                 await asyncio.wait_for(self._stop_event.wait(), timeout=8.0)
             except asyncio.TimeoutError:
                 pass
+
+    async def _rebuild_slots_after_redis_reconnect(self) -> None:
+        logger.warning("Redis reconnected; rebuilding slot tokens from MySQL RUNNING rows")
+        summary = await rebuild_runtime_from_mysql(
+            self.session_factory, self.redis, slot_manager=self.slot_manager
+        )
+        self._recovered_tokens = {}
+        for aid, count in (summary.get("rebuilt_used_slots") or {}).items():
+            tokens = [f"recovered_{aid}_{i}" for i in range(int(count))]
+            self._recovered_tokens[aid] = tokens
+            for tok in tokens:
+                self.watchdog.track(aid, tok, lease_sec=self.settings.slot_lease_sec)
+
+    async def resume_incomplete_jobs(self) -> int:
+        """Wake RUNNING / WAITING_HUMAN jobs after process restart."""
+        async with self.session_factory() as db:
+            rows = (
+                (
+                    await db.execute(
+                        select(Job).where(Job.status.in_(["RUNNING", "WAITING_HUMAN"]))
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            ids = [j.id for j in rows]
+        for job_id in ids:
+            self.wake_up(job_id)
+        if ids:
+            logger.info("Resumed %d incomplete jobs after startup: %s", len(ids), ids)
+        return len(ids)
+
+    def has_live_node_task(self, task_id: str, node_id: str) -> bool:
+        rt = self.runtimes.get(task_id)
+        if rt is None:
+            return False
+        task = rt.running_tasks.get(node_id)
+        return task is not None and not task.done()
 
     # ------------------------------------------------------------------
     # Runtime registration & wake-up hooks used by API / HITL service
@@ -330,7 +392,7 @@ class SchedulerEngine:
 
                 # Dispatch READY nodes that are not already running
                 active_count = len(rt.running_tasks)
-                if active_count < max_parallel:
+                if active_count < max_parallel and not rt.fatal_error:
                     candidates = [
                         n
                         for n in sorted(rt.nodes.values(), key=lambda x: x.node_id)
@@ -345,6 +407,10 @@ class SchedulerEngine:
                         dispatched = await self._try_dispatch(task_id, rt, node)
                         if dispatched:
                             active_count += 1
+
+                if rt.fatal_error and not rt.running_tasks:
+                    await self._finalize_job_failed(task_id, rt, rt.fatal_error)
+                    return
 
                 # Check terminal condition
                 statuses = [n.status for n in rt.nodes.values()]
@@ -686,6 +752,14 @@ class SchedulerEngine:
             )
         except asyncio.CancelledError:
             raise
+        except (ConfigurationError, SandboxUnavailableError) as exc:
+            logger.error("Fatal node error %s/%s: %s", task_id, node_id, exc)
+            rt.fatal_error = str(exc)[:500]
+            cur = rt.nodes.get(node_id)
+            if cur is not None and cur.status == NodeStatus.RUNNING:
+                cur.status = NodeStatus.FAILED
+                async with self.session_factory() as db:
+                    await upsert_node_state(db, task_id, cur)
         except (Exception, SystemExit) as exc:
             logger.exception("Unexpected error executing node %s/%s: %s", task_id, node_id, exc)
             await self._handle_failure(
@@ -693,7 +767,17 @@ class SchedulerEngine:
                 f"{type(exc).__name__}: {str(exc)[:1000]}", prev_agent=agent.agent_id, role=agent.role,
             )
         finally:
-            await self.watchdog.release_and_untrack(agent.agent_id, token)
+            try:
+                await self.watchdog.release_and_untrack(agent.agent_id, token)
+            except Exception as rel_exc:
+                logger.warning("Release slot failed for %s/%s: %s", task_id, node_id, rel_exc)
+            recovered = self._recovered_tokens.get(agent.agent_id) or []
+            if recovered:
+                tok = recovered.pop()
+                try:
+                    await self.watchdog.release_and_untrack(agent.agent_id, tok)
+                except Exception as rel_exc:
+                    logger.warning("Release recovered slot failed: %s", rel_exc)
             await self._publish_agent_metrics_throttled(task_id, rt)
             rt.wake_event.set()
 
@@ -869,6 +953,20 @@ class SchedulerEngine:
                     },
                 )
         rt.wake_event.set()
+
+    async def _finalize_job_failed(self, task_id: str, rt: JobRuntime, error: str) -> None:
+        async with self.session_factory() as db:
+            job = await db.get(Job, task_id)
+            if job is not None:
+                job.status = JobStatus.FAILED.value
+                job.finished_at = datetime.now().astimezone().replace(tzinfo=None)
+                await db.commit()
+        rt.last_agg_status = JobStatus.FAILED.value
+        await self.event_bus.publish(
+            task_id,
+            "task_finished",
+            {"status": JobStatus.FAILED.value, "error": error[:500]},
+        )
 
     async def _finalize_job(self, task_id: str, rt: JobRuntime, statuses: list[NodeStatus]) -> None:
         final_status = aggregate_job_status(statuses)

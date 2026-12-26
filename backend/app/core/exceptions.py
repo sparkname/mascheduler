@@ -9,6 +9,10 @@ class ConfigurationError(MASException):
     """Raised when required API keys or settings are missing/invalid."""
 
 
+class SandboxUnavailableError(MASException):
+    """Raised when Docker sandbox is required but unavailable; local fallback is disabled."""
+
+
 class JSONRepairError(MASException):
     """Raised when model output cannot be repaired into valid JSON."""
 

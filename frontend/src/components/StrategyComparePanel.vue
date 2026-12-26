@@ -121,7 +121,11 @@ async function submitRun() {
     )
     renderCharts()
   } catch (err: any) {
-    ElMessage.error(`提交失败：${err?.message || err}`)
+    if (err?.status === 409) {
+      ElMessage.warning(`无法启动新批次：${err.message}。请等待当前批次结束。`)
+    } else {
+      ElMessage.error(`提交失败：${err?.message || err}`)
+    }
   } finally {
     submitting.value = false
   }
